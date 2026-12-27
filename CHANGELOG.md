@@ -3,6 +3,18 @@
 Everything added, changed or removed in LightWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.0.3] - 2026-12-27
+
+### Added
+- Auto: sets the light sliders from the photo itself and adds a little vibrance, as a start to go on from.
+- Presets: nine to begin with, and your own, saved from any photo under a name you give.
+- Crop: free or held to a shape, straighten, turn by quarters and flip.
+- Effects: clarity, vignette and grain.
+- Reset for one group of sliders at a time.
+
+### Permissions
+- None, as before.
+
 ## [0.0.2] - 2026-12-27
 
 ### Added

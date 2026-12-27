@@ -11,8 +11,8 @@ import kotlin.math.roundToInt
  * matches what was on the screen.
  */
 internal class Base(private val width: Int, private val height: Int, private val slope: FloatArray, private val level: FloatArray) {
-    /** The two values for row [y] of [rows], stretched to [columns], ready for [out]: slope first, then level. */
-    fun row(y: Int, rows: Int, columns: Int, out: Array<FloatArray>) {
+    /** The two values for row [y] of [rows], stretched to [columns], slope and then level, in [out] from [first] on. */
+    fun row(y: Int, rows: Int, columns: Int, out: Array<FloatArray>, first: Int) {
         val fy = ((y + 0.5f) * height / rows - 0.5f).coerceIn(0f, height - 1f)
         val y0 = fy.toInt()
         val y1 = min(y0 + 1, height - 1)
@@ -22,8 +22,8 @@ internal class Base(private val width: Int, private val height: Int, private val
             val x0 = fx.toInt()
             val x1 = min(x0 + 1, width - 1)
             val tx = fx - x0
-            out[0][x] = mix(slope, x0, x1, y0, y1, tx, ty)
-            out[1][x] = mix(level, x0, x1, y0, y1, tx, ty)
+            out[first][x] = mix(slope, x0, x1, y0, y1, tx, ty)
+            out[first + 1][x] = mix(level, x0, x1, y0, y1, tx, ty)
         }
     }
 
@@ -35,10 +35,13 @@ internal class Base(private val width: Int, private val height: Int, private val
 
     companion object {
         private const val SIDE = 512
-        private const val EDGE = 0.35f
+
+        /** How big a step in light, in stops squared, counts as an edge: for shadows and highlights, and for clarity. */
+        const val EDGE = 0.35f
+        const val SOFT_EDGE = 0.8f
 
         /** Measures [pixels], a [width] by [height] picture. */
-        fun of(pixels: IntArray, width: Int, height: Int): Base {
+        fun of(pixels: IntArray, width: Int, height: Int, edge: Float = EDGE): Base {
             val step = max(1, (max(width, height) + SIDE - 1) / SIDE)
             val w = (width + step - 1) / step
             val h = (height + step - 1) / step
@@ -55,7 +58,7 @@ internal class Base(private val width: Int, private val height: Int, private val
             val sigma = max(0.015f * max(w, h), 1f)
             val mean = blur(p, w, h, sigma)
             val square = blur(FloatArray(p.size) { p[it] * p[it] }, w, h, sigma)
-            val a = FloatArray(p.size) { val v = max(square[it] - mean[it] * mean[it], 0f); v / (v + EDGE) }
+            val a = FloatArray(p.size) { val v = max(square[it] - mean[it] * mean[it], 0f); v / (v + edge) }
             val b = FloatArray(p.size) { mean[it] - a[it] * mean[it] }
             return Base(w, h, blur(a, w, h, sigma), blur(b, w, h, sigma))
         }

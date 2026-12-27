@@ -8,25 +8,37 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
-/** The photo on the screen, kept as pixels, so a slider can change it many times a second. */
-internal class Screen(photo: Bitmap) {
-    val width = photo.width
-    val height = photo.height
-    private val pixels = IntArray(width * height).also { photo.getPixels(it, 0, width, 0, 0, width, height) }
-    private val result = IntArray(pixels.size)
+/** The two measures of a picture's surroundings that the sliders need. */
+internal class Bases(pixels: IntArray, width: Int, height: Int) {
     val base = Base.of(pixels, width, height)
+    val middle = Base.of(pixels, width, height, Base.SOFT_EDGE)
+
+    companion object {
+        fun of(picture: Bitmap): Bases = Bases(picture.pixels(), picture.width, picture.height)
+    }
+}
+
+internal fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+
+/** A picture on the screen, kept as pixels, so a slider can change it many times a second. */
+internal class Screen(picture: Bitmap) {
+    val width = picture.width
+    val height = picture.height
+    val pixels = picture.pixels()
+    private val result = IntArray(pixels.size)
+    private val bases = Bases(pixels, width, height)
 
     /** Draws [look] into [to]. One at a time. */
     suspend fun draw(look: Look, to: Bitmap) {
-        develop(Develop(look, base), pixels, result, width, height, 0, height)
+        develop(Develop(look, bases.base, bases.middle), pixels, result, width, height, 0, height)
         to.setPixels(result, 0, width, 0, 0, width, height)
     }
 }
 
 /** Puts [look] on the whole [photo], in place, a strip at a time, so a big photo doesn't need twice the memory. */
-internal suspend fun render(photo: Bitmap, look: Look, base: Base) {
+internal suspend fun render(photo: Bitmap, look: Look, bases: Bases) {
     if (look.untouched) return
-    val develop = Develop(look, base)
+    val develop = Develop(look, bases.base, bases.middle)
     val rows = min(photo.height, STRIP)
     val from = IntArray(photo.width * rows)
     val to = IntArray(from.size)
