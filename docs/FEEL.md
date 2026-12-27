@@ -29,4 +29,5 @@ artwork, icons or text was copied from them, and nothing here may be. LightWrigh
 - **0.0.1:** the empty first version.
 - **0.0.2:** ten sliders for light and colour, hold to compare, undo and redo, and saving a copy at full size.
 - **0.0.3:** presets, Auto, crop, clarity, vignette and grain.
+- **0.0.4:** a layout for a phone on its side, a better Auto, and fixes.
 - **Not yet, still to come:** a colour mixer and curves, texture, masks, healing, copying a look to another photo, RAW photos, and editing many photos at once.

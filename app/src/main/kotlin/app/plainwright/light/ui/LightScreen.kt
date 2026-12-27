@@ -18,9 +18,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -94,6 +97,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -198,7 +202,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
     var original by remember(photo) { mutableStateOf(false) }
     // The tilt under the finger; NaN when its slider is at rest.
     var tilting by remember(photo) { mutableFloatStateOf(Float.NaN) }
-    LaunchedEffect(part) { model.crop(part == Part.CROP) }
+    LaunchedEffect(part, photo) { model.crop(part == Part.CROP) }
     val leave = { if (state.unsaved) leaving = true else model.close() }
     BackHandler(onBack = leave)
     val type = Pictures.type(photo.preview)
@@ -221,46 +225,51 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
         },
         snackbarHost = { SnackbarHost(bar) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            val shape = if (tilting.isNaN()) state.shape else state.shape.copy(tilt = tilting)
-            Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF11100D)), contentAlignment = Alignment.Center) {
-                val spoken = stringResource(R.string.photo_is, photo.name)
-                val shown = picture
-                if (part == Part.CROP) {
-                    // Until the whole photo is drawn with its look, the photo as it was.
-                    val whole = shown?.takeIf { it.shape == Shape() }
-                    key(whole?.turn) { CropView(photo, whole?.now ?: photo.preview, shape, spoken, onChange = { model.change(it) }) }
-                } else {
-                    val image = if (original) shown?.original else shown?.now
-                    // The same bitmaps are drawn into again and again; the key makes this one count as new.
-                    if (image != null) key(shown?.turn, original) {
-                        Image(
-                            image.asImageBitmap(), spoken, contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().pointerInput(photo) { detectTapGestures(onPress = { original = true; tryAwaitRelease(); original = false }) }.padding(8.dp),
-                        )
+        val shape = if (tilting.isNaN()) state.shape else state.shape.copy(tilt = tilting)
+        Split(
+            Modifier.fillMaxSize().padding(padding),
+            picture = {
+                Box(Modifier.fillMaxSize().background(Color(0xFF11100D)), contentAlignment = Alignment.Center) {
+                    val spoken = stringResource(R.string.photo_is, photo.name)
+                    val shown = picture
+                    if (part == Part.CROP) {
+                        // Until the whole photo is drawn with its look, the photo as it was.
+                        val whole = shown?.takeIf { it.shape == Shape() }
+                        key(whole?.turn) { CropView(photo, whole?.now ?: photo.preview, shape, spoken, onChange = { model.change(it) }) }
+                    } else {
+                        val image = if (original) shown?.original else shown?.now
+                        // The same bitmaps are drawn into again and again; the key makes this one count as new.
+                        if (image != null) key(shown?.turn, original) {
+                            Image(
+                                image.asImageBitmap(), spoken, contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().pointerInput(photo) { detectTapGestures(onPress = { original = true; tryAwaitRelease(); original = false }) }.padding(8.dp),
+                            )
+                        }
+                        Label(stringResource(if (original) R.string.original else R.string.hold_for_original))
                     }
-                    Label(stringResource(if (original) R.string.original else R.string.hold_for_original))
+                    if (state.working || state.opening) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
                 }
-                if (state.working || state.opening) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
-            }
-            PrimaryScrollableTabRow(selectedTabIndex = part.ordinal, edgePadding = 4.dp) {
-                Part.entries.forEach { Tab(part == it, onClick = { part = it }, text = { Text(stringResource(it.title)) }) }
-            }
-            Box(Modifier.fillMaxWidth().height(256.dp)) {
-                val group = part.group
-                when {
-                    group != null -> Dials(group, state, model)
-                    part == Part.PRESETS -> Presets(state, model, onKeep = { naming = true })
-                    else -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Ratios(state.shape) { model.change(state.shape.held(it, photo.width, photo.height)) }
-                        Rotate(shape, onTilt = { tilting = it }, onTilted = {
-                            if (!tilting.isNaN()) model.change(state.shape.copy(tilt = tilting))
-                            tilting = Float.NaN
-                        }, onChange = { model.change(it) })
+            },
+            tools = { wide ->
+                PrimaryScrollableTabRow(selectedTabIndex = part.ordinal, edgePadding = 4.dp) {
+                    Part.entries.forEach { Tab(part == it, onClick = { part = it }, text = { Text(stringResource(it.title)) }) }
+                }
+                Box(Modifier.fillMaxWidth().then(if (wide) Modifier.weight(1f) else Modifier.height(256.dp))) {
+                    val group = part.group
+                    when {
+                        group != null -> Dials(group, state, model)
+                        part == Part.PRESETS -> Presets(state, model, onKeep = { naming = true })
+                        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Ratios(state.shape) { model.change(state.shape.held(it, photo.width, photo.height)) }
+                            Rotate(shape, onTilt = { tilting = it }, onTilted = {
+                                if (!tilting.isNaN()) model.change(state.shape.copy(tilt = tilting))
+                                tilting = Float.NaN
+                            }, onChange = { model.change(it) })
+                        }
                     }
                 }
-            }
-        }
+            },
+        )
     }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
@@ -271,18 +280,32 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
     )
     if (naming) {
         var name by rememberSaveable { mutableStateOf("") }
+        val kept by model.kept.collectAsStateWithLifecycle()
+        val taken = kept.any { it.name == name.trim() }
         AlertDialog(
             onDismissRequest = { naming = false },
             title = { Text(stringResource(R.string.save_look)) },
             text = {
                 Column {
                     Text(stringResource(R.string.save_look_body), Modifier.padding(bottom = 12.dp))
-                    OutlinedTextField(name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text(stringResource(R.string.name)) }, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                    OutlinedTextField(name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text(stringResource(R.string.name)) }, supportingText = { if (taken) Text(stringResource(R.string.name_taken)) }, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                 }
             },
-            confirmButton = { TextButton(onClick = { naming = false; model.keep(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) } },
+            confirmButton = { TextButton(onClick = { naming = false; model.keep(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(if (taken) R.string.replace else R.string.save)) } },
             dismissButton = { TextButton(onClick = { naming = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/** The picture over its tools, or beside them when the phone lies on its side. */
+@Composable
+private fun Split(modifier: Modifier, picture: @Composable () -> Unit, tools: @Composable ColumnScope.(wide: Boolean) -> Unit) = BoxWithConstraints(modifier) {
+    if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxHeight()) { picture() }
+        Column(Modifier.width(minOf(400.dp, this@BoxWithConstraints.maxWidth * 0.48f)).fillMaxHeight()) { tools(true) }
+    } else Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { picture() }
+        tools(false)
     }
 }
 
@@ -315,14 +338,24 @@ private fun Dials(group: Group, state: EditorState, model: EditorViewModel) {
 private fun Presets(state: EditorState, model: EditorViewModel, onKeep: () -> Unit) {
     val kept by model.kept.collectAsStateWithLifecycle()
     val looks = remember(kept) { listOf(Look()) + kept.map(Saved::look) + PRESETS.map { it.second } }
+    var deleting by remember { mutableStateOf<Saved?>(null) }
     val samples by remember(looks) { model.samples(looks) }.collectAsStateWithLifecycle(emptyMap())
     Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Sample(stringResource(R.string.original), samples[Look()], state.look.untouched, onForget = null) { model.change(Look()) } }
-            items(kept, key = Saved::name) { s -> Sample(s.name, samples[s.look], state.look == s.look, onForget = { model.forget(s) }) { model.change(s.look) } }
+            items(kept, key = Saved::name) { s -> Sample(s.name, samples[s.look], state.look == s.look, onForget = { deleting = s }) { model.change(s.look) } }
             items(PRESETS, key = { it.first }) { (name, look) -> Sample(stringResource(name), samples[look], state.look == look, onForget = null) { model.change(look) } }
         }
         TextButton(onClick = onKeep, enabled = !state.look.untouched, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.save_look)) }
+    }
+    deleting?.let { saved ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.forget_title)) },
+            text = { Text(stringResource(R.string.forget_body, saved.name)) },
+            confirmButton = { TextButton(onClick = { deleting = null; model.forget(saved) }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }
 
@@ -355,7 +388,7 @@ private fun DialRow(dial: Dial, value: Int, onMove: (Int) -> Unit, onDone: () ->
             // The last few steps before the middle count as the middle, so 0 is easy to find again.
             onValueChange = { onMove(if (abs(it) < most * 0.02f) 0 else it.roundToInt()) },
             onValueChangeFinished = onDone, valueRange = least..most,
-            modifier = Modifier.weight(1f).semantics { contentDescription = name },
+            modifier = Modifier.weight(1f).semantics { contentDescription = name; stateDescription = shown(dial, value) },
             track = {
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {
                     val y = size.height / 2

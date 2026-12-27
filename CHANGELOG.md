@@ -3,6 +3,17 @@
 Everything added, changed or removed in LightWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.0.4] - 2026-12-28
+
+### Fixed
+- Auto brought colour back into a grey photo. It now leaves saturation alone, and vibrance too when it was set.
+- With the phone on its side, the photo was squeezed into a strip. The sliders now stand next to it.
+- A photo shared to LightWright while cropping another one showed without its look.
+
+### Changed
+- Deleting a preset of your own asks first, and saving one under a name you already have says that it replaces the old one.
+- Screen readers say the number a slider stands at.
+
 ## [0.0.3] - 2026-12-27
 
 ### Added

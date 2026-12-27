@@ -185,5 +185,7 @@ class DevelopTest {
         assertTrue(auto(picture(200, 256), Look())[Dial.EXPOSURE] < 0)
         assertEquals(20, auto(picture(0, 256), look(Dial.TEMPERATURE to 20))[Dial.TEMPERATURE])
         assertEquals(Look(), auto(IntArray(0), Look()))
+        assertEquals(-100, auto(picture(0, 256), look(Dial.SATURATION to -100))[Dial.SATURATION])
+        assertEquals(40, auto(picture(0, 256), look(Dial.VIBRANCE to 40))[Dial.VIBRANCE])
     }
 }
