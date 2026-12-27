@@ -3,6 +3,28 @@
 Everything added, changed or removed in LightWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.0.2] - 2026-12-27
+
+### Added
+- Open a photo with Android's own photo picker, or share it to LightWright from the gallery.
+- Light: exposure, contrast, highlights, shadows, whites and blacks. Raising exposure doesn't burn out the sky, and opening shadows
+  leaves no glowing edges.
+- Colour: temperature, tint, vibrance, which spares skin, and saturation.
+- Hold the photo to see the original. Tap a number to set its slider back, Reset for all of them, and undo and redo.
+- Save copy: at full size, into Pictures/LightWright. The photo you opened is never changed. Or share it straight away.
+- docs/FEEL.md: how LightWright should feel to people coming from Lightroom, written clean-room.
+
+### Good to know
+- A saved copy doesn't carry the original's date, place or camera details.
+- RAW photos and masks come later.
+
+### Development
+- The light and colour maths is ported to Kotlin from [craft-libs](https://github.com/storytold/craft-libs) and
+  [LightCraft](https://github.com/storytold/lightcraft) by the ArtCraft Team, under the MIT License. See NOTICE.
+
+### Permissions
+- None, as in 0.0.1.
+
 ## [0.0.1] - 2026-12-26
 
 ### Added

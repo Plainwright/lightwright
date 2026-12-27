@@ -4,7 +4,7 @@
 
 A free, open-source app for photo colour and light for Android, part of [Plainwright](https://plainwright.app): everyday apps with no ads, no paywalls and no account.
 
-> **Status: in development, version 0.0.1.** There is no release yet. The features below are the plan and may change before release.
+> **Status: in development, version 0.0.2.** There is no release yet. Opening a photo, ten sliders for light and colour, and saving or sharing a copy at full size work. The features below are the plan and may change before release.
 > To hear when it's out, join the list at [plainwright.app](https://plainwright.app/#join).
 
 LightWright is for getting light and colour right. The tools other apps keep for subscribers, such as masks, healing and RAW editing, are planned to be free here.
@@ -24,7 +24,7 @@ It's an alternative to apps like Adobe Lightroom mobile.
 
 ## Permissions
 
-None in 0.0.1, and never internet access. Photos will come through Android's own pickers, which need no permission. Your original photo is never changed; edits are saved as a copy.
+None, and never internet access. Photos come through Android's own pickers, which need no permission. Your original photo is never changed; edits are saved as a copy.
 
 ## Requirements
 
@@ -51,6 +51,10 @@ variables, `PW_KEYSTORE_PATH` (the full path to the keystore file), `PW_KEYSTORE
 
 Every push and pull request is also built, tested and linted on GitHub Actions; the debug APK is attached to each run.
 Pushing a version tag such as `v0.1.0` drafts a GitHub release with the signed APK and its SHA-256 checksum.
+
+## Thanks
+
+The light and colour maths is ported from [craft-libs](https://github.com/storytold/craft-libs) and [LightCraft](https://github.com/storytold/lightcraft) by the ArtCraft Team, under the MIT License; see [NOTICE](NOTICE). LightWright is not affiliated with them.
 
 ## What changed
 

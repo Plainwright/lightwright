@@ -1,0 +1,151 @@
+package app.plainwright.light.image
+
+import app.plainwright.light.model.Dial
+import app.plainwright.light.model.Look
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.cbrt
+import kotlin.random.Random
+
+class DevelopTest {
+    private fun rgb(r: Int, g: Int, b: Int) = 0xFF shl 24 or (r shl 16) or (g shl 8) or b
+    private fun Int.parts() = listOf(this shr 16 and 255, this shr 8 and 255, this and 255)
+    private fun look(vararg dials: Pair<Dial, Int>) = dials.fold(Look()) { l, (d, v) -> l.with(d, v) }
+
+    /** A picture of one colour, so its surroundings are the colour itself. */
+    private fun one(colour: Int, look: Look): Int = apply(IntArray(64) { colour }, 8, 8, look)[27]
+
+    private fun apply(pixels: IntArray, width: Int, height: Int, look: Look): IntArray {
+        val develop = Develop(look, Base.of(pixels, width, height))
+        val out = IntArray(pixels.size)
+        val scratch = Develop.Scratch()
+        for (y in 0 until height) develop.row(pixels, out, y * width, y, width, height, scratch)
+        return out
+    }
+
+    @Test fun nothingSetChangesNothing() {
+        val random = Random(1)
+        val pixels = IntArray(4096) { random.nextInt() }
+        assertArrayEquals(pixels, apply(pixels, 64, 64, Look()))
+    }
+
+    /** The smallest step of any slider only just moves a colour: there is no jump away from the photo as it was. */
+    @Test fun aSmallStepIsASmallChange() {
+        val random = Random(2)
+        for (dial in Dial.entries) for (sign in listOf(-1, 1)) repeat(300) {
+            val c = rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256))
+            val out = one(c, look(dial to sign))
+            // In linear light: next to two bright channels, a few steps in a nearly black one can't be seen.
+            c.parts().zip(out.parts()).forEach { (a, b) -> assertTrue("$dial $sign: ${c.parts()} to ${out.parts()}", abs(toLinear(a / 255f) - toLinear(b / 255f)) <= 0.03f) }
+        }
+    }
+
+    @Test fun greysStayGreyUnderEveryLightSlider() {
+        for (dial in Dial.entries.filter { it != Dial.TEMPERATURE && it != Dial.TINT }) for (v in listOf(-dial.most, dial.most / 2, dial.most)) for (g in 0..255 step 5) {
+            val (r, gg, b) = one(rgb(g, g, g), look(dial to v)).parts()
+            assertTrue("$dial $v on $g: $r $gg $b", abs(r - gg) <= 1 && abs(gg - b) <= 1)
+        }
+    }
+
+    /** Whatever the sliders say, a brighter grey never ends up darker than a darker one. */
+    @Test fun brighterStaysBrighter() {
+        val random = Random(3)
+        val light = Dial.entries.filter { it.group == app.plainwright.light.model.Group.LIGHT && it != Dial.SHADOWS && it != Dial.HIGHLIGHTS }
+        repeat(150) {
+            val l = look(*light.map { it to random.nextInt(-it.most, it.most + 1) }.toTypedArray())
+            var last = -1
+            for (g in 0..255) {
+                val now = one(rgb(g, g, g), l).parts()[1]
+                assertTrue("$l at $g: $last then $now", now >= last - 1)
+                last = maxOf(now, last)
+            }
+        }
+    }
+
+    @Test fun moreExposureIsBrighterAndKeepsWhite() {
+        val mid = rgb(100, 110, 120)
+        assertTrue(one(mid, look(Dial.EXPOSURE to 100)).parts()[1] > 140)
+        assertTrue(one(mid, look(Dial.EXPOSURE to -100)).parts()[1] < 85)
+        assertEquals(listOf(255, 255, 255), one(rgb(255, 255, 255), look(Dial.EXPOSURE to 200)).parts())
+        // The sky doesn't turn into one flat white.
+        assertTrue(one(rgb(235, 235, 235), look(Dial.EXPOSURE to 100)).parts()[1] < one(rgb(250, 250, 250), look(Dial.EXPOSURE to 100)).parts()[1])
+    }
+
+    @Test fun shadowsAndHighlightsMoveTheirOwnEnd() {
+        val dark = rgb(35, 35, 35)
+        val bright = rgb(225, 225, 225)
+        assertTrue(one(dark, look(Dial.SHADOWS to 100)).parts()[1] > 55)
+        assertTrue(abs(one(bright, look(Dial.SHADOWS to 100)).parts()[1] - 225) <= 2)
+        assertTrue(one(bright, look(Dial.HIGHLIGHTS to -100)).parts()[1] < 200)
+        assertTrue(abs(one(dark, look(Dial.HIGHLIGHTS to -100)).parts()[1] - 35) <= 1)
+    }
+
+    /** A dark half against a bright one: opening the shadows must not make a bright rim along the edge. */
+    @Test fun openingShadowsLeavesNoHalo() {
+        val w = 256
+        val pixels = IntArray(w * 64) { if (it % w < w / 2) rgb(30, 30, 30) else rgb(220, 220, 220) }
+        val row = apply(pixels, w, 64, look(Dial.SHADOWS to 100)).copyOfRange(32 * w, 33 * w).map { it.parts()[1] }
+        val far = row[10]
+        for (x in 0 until w / 2) assertTrue("at $x: ${row[x]}, far away $far", abs(row[x] - far) <= 12)
+        for (x in w / 2 until w) assertTrue("at $x: ${row[x]}", abs(row[x] - 220) <= 12)
+    }
+
+    @Test fun warmerIsRedderAndCoolerIsBluer() {
+        val grey = rgb(128, 128, 128)
+        val (r, _, b) = one(grey, look(Dial.TEMPERATURE to 50)).parts()
+        assertTrue("$r $b", r > 132 && b < 120)
+        val (r2, _, b2) = one(grey, look(Dial.TEMPERATURE to -50)).parts()
+        assertTrue("$r2 $b2", r2 < 124 && b2 > 132)
+        val (r3, g3, b3) = one(grey, look(Dial.TINT to 60)).parts()
+        assertTrue("$r3 $g3 $b3", g3 < r3 && g3 < b3)
+    }
+
+    @Test fun saturationRemovesOrAddsColour() {
+        val (r, g, b) = one(rgb(180, 90, 60), look(Dial.SATURATION to -100)).parts()
+        assertTrue("$r $g $b", abs(r - g) <= 1 && abs(g - b) <= 1)
+        val more = one(rgb(150, 120, 110), look(Dial.SATURATION to 50)).parts()
+        assertTrue("$more", more[0] - more[2] > 50)
+    }
+
+    @Test fun vibranceSparesSkinAndStrongColours() {
+        fun gain(c: Int): Float {
+            val before = c.parts().let { it.max() - it.min() }
+            return (one(c, look(Dial.VIBRANCE to 100)).parts().let { it.max() - it.min() }).toFloat() / before
+        }
+        val sky = gain(rgb(150, 165, 185))
+        assertTrue(sky > gain(rgb(190, 160, 145)))
+        assertTrue(sky > gain(rgb(20, 60, 220)))
+    }
+
+    /** A big photo is worked through in strips; where one ends must not show. */
+    @Test fun aStripLooksLikeTheWhole() {
+        val random = Random(5)
+        val w = 40
+        val h = 60
+        val pixels = IntArray(w * h) { val g = 30 + it / w * 3; rgb(g, (g + random.nextInt(20)).coerceAtMost(255), g / 2) }
+        val l = look(Dial.SHADOWS to 60, Dial.HIGHLIGHTS to -40, Dial.CONTRAST to 30, Dial.VIBRANCE to 40)
+        val whole = apply(pixels, w, h, l)
+        val develop = Develop(l, Base.of(pixels, w, h))
+        val out = IntArray(w * 10)
+        val strip = pixels.copyOfRange(w * 25, w * 35)
+        for (y in 0 until 10) develop.row(strip, out, y * w, 25 + y, w, h, Develop.Scratch())
+        assertArrayEquals(whole.copyOfRange(w * 25, w * 35), out)
+    }
+
+    @Test fun cubeRootIsCloseEnough() {
+        for (i in 1..2000) { val v = i / 700f; assertEquals(cbrt(v), cubeRoot(v), 2e-5f) }
+        assertEquals(0f, cubeRoot(0f), 0f)
+    }
+
+    @Test fun wildSettingsStayInside() {
+        val random = Random(9)
+        repeat(3000) {
+            val l = look(*Dial.entries.map { it to random.nextInt(-it.most, it.most + 1) }.toTypedArray())
+            val c = rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256))
+            assertEquals(255, one(c, l) ushr 24)
+        }
+    }
+}

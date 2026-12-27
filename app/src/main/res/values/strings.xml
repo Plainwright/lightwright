@@ -2,6 +2,40 @@
 <resources>
     <string name="app_name">LightWright</string>
     <string name="about">About</string>
-    <string name="empty_title">No photo open</string>
-    <string name="empty_body">Opening a photo and changing its light and colour arrives in the next versions. This is LightWright 0.0.1, the first build.</string>
+    <string name="home_title">Which photo?</string>
+    <string name="home_body">Make it brighter, bring back the sky, warm it up, and save a copy at full size. Your photo itself never changes.</string>
+    <string name="open_photo">Open a photo</string>
+    <string name="cant_open">This photo can\'t be opened.</string>
+
+    <string name="back">Back</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="share">Share</string>
+    <string name="save_copy">Save copy</string>
+    <string name="saved">Copy saved</string>
+    <string name="cant_save">The copy couldn\'t be saved. Is there enough free space?</string>
+    <string name="view">View</string>
+    <string name="photo_is">Photo %1$s</string>
+    <string name="original">Original</string>
+    <string name="hold_for_original">Hold to see the original</string>
+
+    <string name="light">Light</string>
+    <string name="colour">Colour</string>
+    <string name="reset">Reset</string>
+    <string name="set_back">Set %1$s back to 0</string>
+    <string name="exposure">Exposure</string>
+    <string name="contrast">Contrast</string>
+    <string name="highlights">Highlights</string>
+    <string name="shadows">Shadows</string>
+    <string name="whites">Whites</string>
+    <string name="blacks">Blacks</string>
+    <string name="temperature">Temperature</string>
+    <string name="tint">Tint</string>
+    <string name="vibrance">Vibrance</string>
+    <string name="saturation">Saturation</string>
+
+    <string name="leave_title">Leave without saving?</string>
+    <string name="leave_body">Your changes will be lost. The photo itself stays as it is.</string>
+    <string name="leave">Leave</string>
+    <string name="keep_editing">Keep editing</string>
 </resources>

@@ -1,25 +1,34 @@
 package app.plainwright.light
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.IntentCompat
 import app.plainwright.common.about.AboutPlainwrightScreen
 import app.plainwright.common.theme.PlainwrightTheme
+import app.plainwright.light.ui.EditorViewModel
+import app.plainwright.light.ui.LightScreen
 
 /** LightWright's colour: brown, with white text on top of it. */
 val LightBrown = Color(0xFF92603A)
 
 class MainActivity : ComponentActivity() {
+    private val model: EditorViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) take(intent)
         setContent {
             PlainwrightTheme(accent = LightBrown, onAccent = Color.White) {
                 var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -32,9 +41,26 @@ class MainActivity : ComponentActivity() {
                         onBack = { showAbout = false },
                     )
                 } else {
-                    LightHomeScreen(onAbout = { showAbout = true })
+                    LightScreen(model, onAbout = { showAbout = true })
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    /** A photo shared from another app, or opened with Edit. */
+    private fun take(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uri = when (intent.action) {
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            Intent.ACTION_EDIT -> intent.data
+            else -> null
+        }
+        // Only what another app hands over: a file path could point into this app's own folder.
+        if (uri?.scheme == "content") model.open(uri)
     }
 }
