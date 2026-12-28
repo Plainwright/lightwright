@@ -1,0 +1,28 @@
+# How LightWright should feel
+
+LightWright replaces Lightroom on the phone for people who want to get light and colour right. People who switch should feel at home on day one.
+
+This page is written **clean-room**. It describes how those apps behave and where their buttons sit, as anyone who uses them sees it. No
+artwork, icons or text was copied from them, and nothing here may be. LightWright uses its own icon and colours, and words things in its own voice.
+
+## What people already know (keep it)
+
+| Habit | Seen in | LightWright |
+|---|---|---|
+| The photo on top, sliders below it, in groups such as Light and Color | Lightroom | Light and Colour, a tap apart. **0.0.2** |
+| Exposure in stops with two decimals, everything else from -100 to 100 | Lightroom | Same names, same order, same numbers. **0.0.2** |
+| Name on the left, number on the right, and 0 in the middle of the slider | Lightroom | Same; the track fills from the middle, and tapping the number sets it back. **0.0.2** |
+| Hold a finger on the photo to see the original | Lightroom | Same. **0.0.2** |
+| Edits never touch the original | Lightroom | Same: saving always makes a copy. **0.0.2** |
+
+## What people put up with (leave it out)
+
+- A subscription for masks, healing and RAW.
+- An account, and photos that live in someone's cloud.
+- A community feed between you and your photo.
+
+## Versions
+
+- **0.0.1:** the empty first version.
+- **0.0.2:** ten sliders for light and colour, hold to compare, undo and redo, and saving a copy at full size.
+- **Not yet, still to come:** Auto, crop, texture, clarity, vignette and grain, presets, a colour mixer and curves, masks, healing, RAW photos, and editing many photos at once.
