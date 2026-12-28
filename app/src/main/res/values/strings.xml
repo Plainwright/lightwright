@@ -2,22 +2,16 @@
 <resources>
     <string name="app_name">LightWright</string>
     <string name="about">About</string>
-    <string name="home_title">Which photo?</string>
-    <string name="home_body">Make it brighter, bring back the sky, warm it up, and save a copy at full size. Your photo itself never changes.</string>
-    <string name="open_photo">Open a photo</string>
     <string name="cant_open">This photo can\'t be opened.</string>
 
-    <string name="back">Back</string>
     <string name="undo">Undo</string>
     <string name="redo">Redo</string>
     <string name="share">Share</string>
-    <string name="save_copy">Save copy</string>
     <string name="saved">Copy saved</string>
     <string name="cant_save">The copy couldn\'t be saved. Is there enough free space?</string>
     <string name="view">View</string>
     <string name="photo_is">Photo %1$s</string>
     <string name="original">Original</string>
-    <string name="hold_for_original">Hold to see the original</string>
 
     <string name="light">Light</string>
     <string name="colour">Colour</string>
@@ -53,7 +47,6 @@
     <string name="save_look_body">It appears first under Presets, for any photo. The crop isn\'t part of it.</string>
     <string name="forget_look">Remove the look %1$s</string>
     <string name="name">Name</string>
-    <string name="save">Save</string>
     <string name="cancel">Cancel</string>
 
     <string name="crop">Crop</string>
@@ -61,16 +54,9 @@
     <string name="straighten">Straighten</string>
     <string name="degrees">%1$.1f°</string>
     <string name="turn">Rotate</string>
-    <string name="flip_across">Flip ↔</string>
-    <string name="flip_down">Flip ↕</string>
 
-    <string name="leave_title">Leave without saving?</string>
-    <string name="leave_body">Your changes will be lost. The photo itself stays as it is.</string>
-    <string name="leave">Leave</string>
-    <string name="keep_editing">Keep editing</string>
     <string name="forget_title">Delete this look?</string>
     <string name="forget_body">%1$s will be gone. Photos you saved with it stay as they are.</string>
-    <string name="delete">Delete</string>
     <string name="replace">Replace</string>
     <string name="name_taken">You already have a look with this name.</string>
     <string name="own_size">Your own size</string>
@@ -85,4 +71,56 @@
     <string name="copy_look">Copy look</string>
     <string name="paste_look">Paste look</string>
     <string name="look_copied">Look copied. Open another photo and tap Paste look.</string>
+    <string name="masks">Masks</string>
+    <string name="mixer">Mixer</string>
+    <string name="curve">Curve</string>
+    <string name="hue">Hue</string>
+    <string name="lightness">Lightness</string>
+    <string name="red">Red</string>
+    <string name="orange">Orange</string>
+    <string name="yellow">Yellow</string>
+    <string name="green">Green</string>
+    <string name="aqua">Aqua</string>
+    <string name="blue">Blue</string>
+    <string name="purple">Purple</string>
+    <string name="magenta">Magenta</string>
+    <string name="all">All</string>
+    <string name="curve_help">Tap to add a point and drag it. Drag it out of the square to remove it.</string>
+    <string name="gradient">Gradient</string>
+    <string name="circle">Circle</string>
+    <string name="brush">Brush</string>
+    <string name="paint">Paint</string>
+    <string name="erase">Erase</string>
+    <string name="brush_size">Size</string>
+    <string name="invert">Everything else</string>
+    <string name="delete_mask">Delete mask</string>
+    <string name="masks_help">A mask changes only a part of the photo. Take a gradient for a sky, a circle for a face, or paint with the brush.</string>
+    <string name="masks_pick">Pick a mask to change it, or add another.</string>
+    <string name="paint_help">Paint with a finger, zoom with two</string>
+    <string name="drag_help">Drag the handles, or the whole mask</string>
+    <string name="whole_photo">Whole photo</string>
+    <string name="use_on_many">Use on many photos</string>
+    <string name="batch_title">Photo %1$d of %2$d</string>
+    <string name="stop">Stop</string>
+    <string name="sliders">Sliders</string>
+    <string name="all_colours">All colours</string>
+    <string name="flip">Flip</string>
+    <string name="flip_over">Flip over</string>
+    <string name="save">Save</string>
+    <plurals name="batch_done">
+        <item quantity="one">%1$d of %2$d photo saved in Pictures/LightWright</item>
+        <item quantity="other">%1$d of %2$d photos saved in Pictures/LightWright</item>
+    </plurals>
+    <string name="home_title">Get the light right</string>
+    <string name="home_body">Exposure, shadows, curves and a mixer for each colour. Masks change only the sky, only a face, or what you paint.</string>
+    <string name="home_promise">No subscription, no account, no internet. The photo you open is never changed.</string>
+    <string name="open_photo">Open a photo</string>
+    <string name="just_now">Just now</string>
+    <string name="your_work">Your work</string>
+    <string name="more_for">More for %1$s</string>
+    <string name="delete_work">Delete this work?</string>
+    <string name="delete_work_body">It will be gone for good. Copies you saved to the gallery stay.</string>
+    <string name="cant_keep">This change couldn\'t be kept. Is there enough free space?</string>
+    <string name="delete">Delete</string>
+    <string name="back">Back</string>
 </resources>

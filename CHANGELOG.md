@@ -3,6 +3,33 @@
 Everything added, changed or removed in LightWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.1.0] - 2026-12-28
+
+The first test release. The APK on the Releases page is signed and has a SHA-256 checksum next to it.
+
+### Added
+- **Your work,** a home page with every photo you worked on, the last one first. All of it is kept by itself after every change: tap a
+  picture to go on where you stopped, with everything still changeable.
+- **Masks.** Change only a part of the photo: a gradient for a sky, a circle for a face, or what you paint with the brush. Each has eight
+  sliders of its own, and there can be eight of them.
+- **Curve,** for everything and for red, green and blue.
+- **Mixer:** hue, saturation and lightness for each of eight colours.
+- **Use on many photos:** one look on up to 50 photos at once, each saved as a copy (Android 10 and newer).
+- Zoom in with two fingers. A new first screen.
+
+### Changed
+- Selected buttons, sheets and menus are in LightWright's own colours, with a lighter brown in dark mode.
+- The tools are a row of icons at the bottom: Presets, Light with the curve, Colour with the mixer, Effects, Masks and Crop. The photo has more
+  room, and editing is always on a dark screen.
+- Back goes one step at a time: first the picked mask, then the tool, then the photo. A photo opened from the gallery goes back to the gallery.
+
+### Good to know
+- Photos you work on are copied into the app, so that your work stays when a photo is deleted from the gallery. Deleting a work frees that
+  space again.
+
+### Permissions
+- None, as before.
+
 ## [0.0.5] - 2026-12-28
 
 ### Added

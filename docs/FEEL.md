@@ -16,6 +16,8 @@ artwork, icons or text was copied from them, and nothing here may be. LightWrigh
 | An Auto button that sets the sliders, which can then be moved | Lightroom | Same. **0.0.3** |
 | Presets in a list, and saving your own | Lightroom | Same, first in the row, each shown on your photo. **0.0.3** |
 | Copy the settings of one photo and paste them on another | Lightroom | Copy look and Paste look, under Presets. **0.0.5** |
+| Masks: linear, radial and brush, marked in red | Lightroom | Gradient, Circle and Brush, all free. **0.1.0** |
+| A curve with points, and a mixer with eight colours | Lightroom | Same. **0.1.0** |
 | Crop as one of the groups, with shapes and straightening | Lightroom | Same. **0.0.3** |
 | Edits never touch the original | Lightroom | Same: saving always makes a copy. **0.0.2** |
 
@@ -32,4 +34,5 @@ artwork, icons or text was copied from them, and nothing here may be. LightWrigh
 - **0.0.3:** presets, Auto, crop, clarity, vignette and grain.
 - **0.0.4:** a layout for a phone on its side, a better Auto, and fixes.
 - **0.0.5:** copying a look to another photo, and saving and sharing in any size.
-- **Not yet, still to come:** a colour mixer and curves, texture, masks, healing, RAW photos, and editing many photos at once.
+- **0.1.0:** masks, curves, a colour mixer, and one look on many photos, a home page with your work, and tools at the bottom.
+- **Not yet, still to come:** healing, texture, masks that find a colour by themselves, and RAW photos.

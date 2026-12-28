@@ -9,27 +9,43 @@ enum class Dial(val group: Group, val most: Int = 100, val least: Int = -most) {
 
 enum class Group { LIGHT, COLOUR, EFFECTS }
 
-/** Where every slider stands. A photo as it was taken is [Look] with nothing in it. */
+/** Where every slider stands, the colour mixer and the curves. A photo as it was taken is [Look] with nothing in it. */
 @ConsistentCopyVisibility
-data class Look private constructor(private val values: Map<Dial, Int>) {
+data class Look private constructor(private val values: Map<Dial, Int>, val mix: Mix = Mix(), val curves: Curves = Curves()) {
     constructor() : this(emptyMap())
 
     operator fun get(dial: Dial): Int = values[dial] ?: 0
 
     fun with(dial: Dial, value: Int): Look {
         val v = value.coerceIn(dial.least, dial.most)
-        return Look(if (v == 0) values - dial else values + (dial to v))
+        return copy(values = if (v == 0) values - dial else values + (dial to v))
     }
+
+    fun with(mix: Mix): Look = copy(mix = mix)
+
+    fun with(curves: Curves): Look = copy(curves = curves)
+
+    /** This look with the sliders of [other] on top, for a part of the photo that gets more. */
+    fun plus(other: Look): Look = Dial.entries.fold(this) { look, dial -> if (other[dial] == 0) look else look.with(dial, look[dial] + other[dial]) }
 
     /** From -1 to 1. */
     fun share(dial: Dial): Float = this[dial].toFloat() / dial.most
 
-    val untouched: Boolean get() = values.isEmpty()
+    val untouched: Boolean get() = values.isEmpty() && mix.untouched && curves.untouched
 
-    fun pack(): IntArray = IntArray(Dial.entries.size) { this[Dial.entries[it]] }
+    /** All of it as text without a space: the sliders, the mixer and the four curves, with a semicolon between. */
+    fun write(): String = (
+        listOf(Dial.entries.map { this[it] }, mix.pack()) + Channel.entries.map { c -> if (curves[c].straight) emptyList() else curves[c].dots.flatMap { listOf(it.x, it.y) } }
+        ).joinToString(";") { it.joinToString(",") }
 
     companion object {
-        fun unpack(values: IntArray): Look = Dial.entries.foldIndexed(Look()) { i, look, dial -> look.with(dial, values.getOrElse(i) { 0 }) }
+        /** Null when it isn't one. What later versions add counts as untouched. */
+        fun read(text: String): Look? {
+            val parts = text.split(';').map { part -> if (part.isEmpty()) emptyList() else part.split(',').map { it.toIntOrNull() ?: return null } }
+            val dials = Dial.entries.foldIndexed(Look()) { i, look, dial -> look.with(dial, parts[0].getOrElse(i) { 0 }) }
+            val curves = Channel.entries.fold(Curves()) { all, c -> parts.getOrNull(2 + c.ordinal)?.takeIf { it.isNotEmpty() }?.let { all.with(c, Curve.of(it)) } ?: all }
+            return dials.with(Mix.unpack(parts.getOrElse(1) { emptyList() })).with(curves)
+        }
     }
 }
 

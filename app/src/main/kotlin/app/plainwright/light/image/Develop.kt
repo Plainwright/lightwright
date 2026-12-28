@@ -3,12 +3,15 @@ package app.plainwright.light.image
 
 import app.plainwright.light.model.Dial
 import app.plainwright.light.model.Look
+import app.plainwright.light.model.Trait
 import kotlin.math.PI
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 private val LINEAR = FloatArray(256) { toLinear(it / 255f) }
@@ -25,8 +28,8 @@ internal fun luminance(colour: Int): Float =
  * [base] is what shadows and highlights follow, and [middle] what clarity does.
  *
  * A [Look], worked out into tables once, and then put on any number of pixels. In this order: white balance, exposure, shadows and
- * highlights, contrast with whites and blacks, and last vibrance and saturation in OkLab, where more colour doesn't change how
- * light something looks. Safe to use from several threads at once.
+ * highlights, contrast with whites and blacks, vibrance, saturation and the colour mixer in OkLab, where more colour doesn't change how
+ * light something looks, and last the curves. Safe to use from several threads at once.
  */
 internal class Develop(look: Look, private val base: Base?, private val middle: Base? = null) {
     private val untouched = look.untouched
@@ -40,6 +43,10 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
     private val clarity = if (middle == null) 0f else look.share(Dial.CLARITY)
     private val vignette = look.share(Dial.VIGNETTE)
     private val grain = look.share(Dial.GRAIN) * 0.13f
+    private val turn = if (look.mix.untouched) null else look.mix.wheel(Trait.HUE)
+    private val strong = look.mix.wheel(Trait.SATURATION)
+    private val bright = look.mix.wheel(Trait.LIGHTNESS)
+    private val curves = look.curves.tables()
 
     init {
         val highlights = look.share(Dial.HIGHLIGHTS)
@@ -56,10 +63,13 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
         }
     }
 
-    /** Puts the look on row [y] of a [width] by [height] picture: [width] pixels of [from] at [at], written to the same place in [to]. */
-    fun row(from: IntArray, to: IntArray, at: Int, y: Int, width: Int, height: Int, scratch: Scratch) {
+    /**
+     * Puts the look on row [y] of a [width] by [height] picture: [width] pixels of [from] at [at], written to [to] at [put]. With [only],
+     * just the pixels it is above 0 for.
+     */
+    fun row(from: IntArray, to: IntArray, at: Int, y: Int, width: Int, height: Int, scratch: Scratch, put: Int = at, only: FloatArray? = null) {
         if (untouched) {
-            System.arraycopy(from, at, to, at, width)
+            System.arraycopy(from, at, to, put, width)
             return
         }
         val rows = scratch.of(width)
@@ -70,6 +80,7 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
         val cell = 0.0014f * max(width, height)
         val m = balance
         for (x in 0 until width) {
+            if (only != null && only[x] <= 0.002f) continue
             val colour = from[at + x]
             var r = LINEAR[colour shr 16 and 255]
             var g = LINEAR[colour shr 8 and 255]
@@ -105,14 +116,30 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
                 r *= t; g *= t; b *= t
                 light *= t
             }
-            if (vibrance != 0f || saturation != 0f) {
+            if (vibrance != 0f || saturation != 0f || turn != null) {
                 // OkLab: how light it is, and how far it is from grey in two directions.
                 val l = cubeRoot(0.41222147f * r + 0.53633254f * g + 0.05144599f * b)
                 val n = cubeRoot(0.2119035f * r + 0.68069955f * g + 0.10739696f * b)
                 val s = cubeRoot(0.08830246f * r + 0.28171884f * g + 0.6299787f * b)
-                val lab = 0.21045426f * l + 0.79361779f * n - 0.00407205f * s
+                var lab = 0.21045426f * l + 0.79361779f * n - 0.00407205f * s
                 var aa = 1.9779985f * l - 2.4285922f * n + 0.45059371f * s
                 var bb = 0.02590404f * l + 0.78277177f * n - 0.80867577f * s
+                if (turn != null) {
+                    // Which colour it is, and less of everything the closer it is to grey, which has none.
+                    val chroma = sqrt(aa * aa + bb * bb)
+                    val sure = smooth(0.012f, 0.06f, chroma)
+                    if (sure > 0f) {
+                        val d = (atan2(bb, aa) * DEGREES + 360).toInt() % 360
+                        val angle = turn[d] * sure * MOST_TURN
+                        val c = cos(angle)
+                        val s0 = sin(angle)
+                        val more = max(1 + strong[d] * sure * (if (strong[d] > 0) 1.2f else 1f), 0f)
+                        val a0 = aa
+                        aa = (a0 * c - bb * s0) * more
+                        bb = (a0 * s0 + bb * c) * more
+                        lab *= 1 + bright[d] * sure * 0.28f
+                    }
+                }
                 val k = colourScale(aa, bb)
                 aa *= k; bb *= k
                 val l1 = lab + 0.39633778f * aa + 0.21580376f * bb
@@ -148,6 +175,11 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
             var red = encoded(r)
             var green = encoded(g)
             var blue = encoded(b)
+            if (curves != null) {
+                red = curves[0][red]
+                green = curves[1][green]
+                blue = curves[2][blue]
+            }
             if (grain != 0f) {
                 // Most in the middle tones: black and white stay clean, as on film.
                 val tone = (red * 54 + green * 183 + blue * 19) / 65280f
@@ -157,7 +189,7 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
                 green = (green + add).coerceIn(0, 255)
                 blue = (blue + add).coerceIn(0, 255)
             }
-            to[at + x] = colour and ALPHA or (red shl 16) or (green shl 8) or blue
+            to[put + x] = colour and ALPHA or (red shl 16) or (green shl 8) or blue
         }
     }
 
@@ -180,6 +212,20 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
     /** Room for one row's worth of numbers; each thread needs its own. */
     class Scratch {
         private var rows = Array(4) { FloatArray(0) }
+        private var own = FloatArray(0)
+        private var ints = Array(2) { IntArray(0) }
+
+        /** For how much of a mask lies on each pixel. */
+        fun cover(width: Int): FloatArray {
+            if (own.size < width) own = FloatArray(width)
+            return own
+        }
+
+        /** Two rows of colours. */
+        fun colours(width: Int): Array<IntArray> {
+            if (ints[0].size < width) ints = Array(2) { IntArray(width) }
+            return ints
+        }
 
         fun of(width: Int): Array<FloatArray> {
             if (rows[0].size < width) rows = Array(4) { FloatArray(width) }
@@ -193,6 +239,10 @@ internal class Develop(look: Look, private val base: Base?, private val middle: 
         const val LOCAL_FROM = -26f
         const val LOCAL_STEP = 40f / LOCAL
         const val TONE = 4096
+        const val DEGREES = 57.29578f
+
+        /** The mixer turns a colour by 35 degrees at most, about to its neighbour. */
+        const val MOST_TURN = 35 / DEGREES
 
         /** The square root of the brightest tone the table goes to. */
         const val TONE_TOP = 2f
