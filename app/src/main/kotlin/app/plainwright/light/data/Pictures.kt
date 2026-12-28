@@ -15,12 +15,16 @@ import android.provider.OpenableColumns
 import android.util.Size
 import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
+import app.plainwright.light.image.Engine
+import app.plainwright.light.image.Source
+import app.plainwright.light.image.render
+import app.plainwright.light.model.Look
 import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-/** A photo as it is worked on: a smaller copy for the screen, and how big the real one is. */
-class Opened(val uri: Uri, val name: String, val width: Int, val height: Int, val preview: Bitmap)
+/** A photo as it is worked on: a smaller copy for the screen, and how big the real one is. [raw] is what the camera measured, just as small, for a RAW photo. */
+class Opened internal constructor(val uri: Uri, val name: String, val width: Int, val height: Int, val preview: Bitmap, internal val raw: Source? = null)
 
 /** Reading photos and writing copies. Nothing here ever writes to the photo that was opened. */
 object Pictures {
@@ -28,7 +32,13 @@ object Pictures {
     private const val QUALITY = 95
 
     /** Opens [uri] with its longer side at most [side] on the screen. Throws an [IOException] when it isn't a picture this phone can read. */
-    fun open(context: Context, uri: Uri, side: Int, name: String = name(context.contentResolver, uri)): Opened {
+    suspend fun open(context: Context, uri: Uri, side: Int, name: String = name(context.contentResolver, uri)): Opened {
+        rawBytes(context, uri)?.let { bytes ->
+            val size = Engine.rawSize(bytes)
+            val source = if (size == 0L) null else Source.raw(bytes, side)
+            // One that the engine can't read may still have a picture in it that Android can.
+            if (source != null) return Opened(uri, name, (size ushr 32).toInt(), size.toInt(), source.bases().use { render(source, Look(), it) }, source)
+        }
         var full = Size(1, 1)
         val preview = decode(context.contentResolver, uri) { decoder, size ->
             full = size
@@ -39,6 +49,26 @@ object Pictures {
 
     /** The whole photo, at its full size, or with its longer side at most [side]. */
     fun full(context: Context, uri: Uri, side: Int? = null): Bitmap = decode(context.contentResolver, uri) { decoder, size -> if (side != null) shrink(decoder, size, side) }
+
+    /** The whole file when it looks like a RAW photo: most kinds begin like a TIFF. */
+    private fun rawBytes(context: Context, uri: Uri): ByteArray? = try {
+        context.contentResolver.openInputStream(uri)?.buffered()?.use { from ->
+            from.mark(32)
+            val head = ByteArray(16)
+            var n = 0
+            while (n < head.size) { val more = from.read(head, n, head.size - n); if (more < 0) break; n += more }
+            from.reset()
+            val text = String(head, Charsets.ISO_8859_1)
+            if (RAW_STARTS.any(text::startsWith) || text.startsWith("ftypcrx", 4)) from.readBytes() else null
+        }
+    } catch (e: SecurityException) {
+        throw IOException(e)
+    }
+
+    private val RAW_STARTS = listOf("II*\u0000", "MM\u0000*", "IIRO", "IIRS", "MMOR", "IIU\u0000", "II\u001a\u0000", "FUJIFILM", "\u0000MRM")
+
+    /** The whole RAW photo, or with its longer side at most [side]; null when it isn't one. */
+    internal fun raw(context: Context, uri: Uri, side: Int? = null): Source? = rawBytes(context, uri)?.let { Source.raw(it, side ?: 0) }
 
     private fun shrink(decoder: ImageDecoder, size: Size, side: Int) {
         val scale = side.toFloat() / maxOf(size.width, size.height)

@@ -1,119 +1,118 @@
 package app.plainwright.light.image
 
 import android.graphics.Bitmap
+import app.plainwright.light.model.Dial
 import app.plainwright.light.model.Look
 import app.plainwright.light.model.Mask
 import app.plainwright.light.model.Pick
 import app.plainwright.light.model.Way
+import java.io.IOException
 import kotlin.math.min
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 
-/** The two measures of a picture's surroundings that the sliders need. */
-internal class Bases(pixels: IntArray, width: Int, height: Int) {
-    val base = Base.of(pixels, width, height)
-    val middle = Base.of(pixels, width, height, Base.SOFT_EDGE)
-
-    companion object {
-        fun of(picture: Bitmap): Bases = Bases(picture.pixels(), picture.width, picture.height)
-    }
-}
+private fun Long?.photo(): Native = if (this == null || this == 0L) throw IOException("Not enough memory for this photo") else Native(this, Engine::freePhoto)
 
 internal fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 
-/** A part of the photo with a look of its own: how much of it lies where, and that look on top of the whole photo's. */
-internal class Local(val cover: Cover, val develop: Develop?)
+/** A photo's pixels, held by the engine. A [raw] one holds what the camera measured, which is more than a screen can show. */
+internal class Source(private val photo: Native, val raw: Boolean) : AutoCloseable by photo {
+    val width: Int
+    val height: Int
 
-/** [masks] ready to be put on a picture that [way] leads back from. The brush's paint is taken from [paints] and kept there. */
-internal fun locals(look: Look, masks: List<Mask>, bases: Bases, way: Way, paints: MutableMap<Int, Paint>): List<Local> {
-    paints.keys.retainAll(masks.map(Mask::id).toSet())
-    return masks.filterNot(Mask::idle).map { m -> Local(cover(m, way, paints), Develop(look.plus(m.look), bases.base, bases.middle)) }
+    init {
+        val size = photo.hold(Engine::size)
+        width = (size ushr 32).toInt()
+        height = size.toInt()
+    }
+
+    /** The [width] by [height] part that [way] leads back from. */
+    fun cut(way: Way, width: Int, height: Int) = Source(photo.hold { Engine.cut(it, way.numbers, width, height) }.photo(), raw)
+
+    /** What the sliders for light follow. */
+    fun bases() = Native(photo.hold(Engine::bases).also { if (it == 0L) throw IOException("Couldn't measure it") }, Engine::freeBases)
+
+    /** With the noise taken out and sharpened as [look] says; this one when it says nothing. */
+    fun detailed(look: Look): Source {
+        val (sharpen, noise, colour) = DETAIL.map(look::share)
+        if (sharpen == 0f && noise == 0f && colour == 0f) return this
+        return Source(photo.hold { Engine.detail(it, sharpen, noise, colour) }.photo(), raw)
+    }
+
+    /** Draws [rows] rows from [top] on into [out], with [shown] marked in red. */
+    fun draw(bases: Native, look: Look, masks: List<Mask>, shown: Mask?, way: Way, paints: MutableMap<Int, Paint>, top: Int, rows: Int, out: IntArray) {
+        val parts = masks.filterNot(Mask::idle)
+        val all = parts + listOfNotNull(shown)
+        paints.keys.retainAll(all.map(Mask::id).toSet())
+        val sheets = Array(all.size) { i -> all[i].takeIf { it.pick == Pick.BRUSH }?.let { m -> (paints[m.id] ?: Paint()).with(m.strokes).also { paints[m.id] = it }.sheet } }
+        val looks = (listOf(look) + parts.map { look.plus(it.look) }).map { recipe(it, raw) }
+        val numbers = FloatArray(all.size * 9).also { to -> all.forEachIndexed { i, m -> numbers(m).copyInto(to, i * 9) } }
+        val recipes = FloatArray(looks.size * looks[0].size).also { to -> looks.forEachIndexed { i, r -> r.copyInto(to, i * r.size) } }
+        val done = photo.hold { p -> bases.hold { b -> Engine.draw(p, b, way.numbers, recipes, numbers, sheets, shown != null, top, rows, out) } }
+        if (!done) throw IOException("Couldn't draw it")
+    }
+
+    companion object {
+        fun of(pixels: IntArray, width: Int, height: Int) = Source(Engine.photo(pixels, width, height).photo(), raw = false)
+
+        /** A strip at a time, so a big photo doesn't need twice the memory for Java's own. */
+        fun of(picture: Bitmap): Source {
+            val native = Engine.blank(picture.width, picture.height).photo()
+            val rows = IntArray(picture.width * min(picture.height, STRIP))
+            for (top in 0 until picture.height step STRIP) {
+                val n = min(STRIP, picture.height - top)
+                picture.getPixels(rows, 0, picture.width, 0, top, picture.width, n)
+                native.hold { Engine.fill(it, rows, top, n) }
+            }
+            return Source(native, raw = false)
+        }
+
+        /** Null when [bytes] are not a RAW photo the engine can read. */
+        fun raw(bytes: ByteArray, side: Int = 0): Source? = Engine.raw(bytes, side).takeIf { it != 0L }?.let { Source(it.photo(), raw = true) }
+    }
 }
 
-internal fun cover(mask: Mask, way: Way, paints: MutableMap<Int, Paint>): Cover =
-    Cover(mask, way, if (mask.pick != Pick.BRUSH) null else (paints[mask.id] ?: Paint()).with(mask.strokes).also { paints[mask.id] = it })
+private val DETAIL = listOf(Dial.SHARPEN, Dial.NOISE, Dial.COLOUR_NOISE)
 
-/** A picture on the screen, kept as pixels, so a slider can change it many times a second. [way] leads back to the photo it was cut from. */
-internal class Screen(picture: Bitmap, private val way: Way) {
-    val width = picture.width
-    val height = picture.height
-    val pixels = picture.pixels()
-    private val result = IntArray(pixels.size)
-    private val bases = Bases(pixels, width, height)
+/** A picture on the screen, kept by the engine, so a slider can change it many times a second. [way] leads back to the photo it was cut from. */
+internal class Screen(private val source: Source, private val way: Way) {
+    private val result = IntArray(source.width * source.height)
+    private val bases = source.bases()
     private val paints = HashMap<Int, Paint>()
+    private var detail = List(3) { 0 }
+    private var detailed = source
 
     /** Draws [look] and [masks] into [to], with [shown] marked in red. One at a time. */
-    suspend fun draw(look: Look, masks: List<Mask>, shown: Mask?, to: Bitmap) {
-        // Before the others are, or a mask that changes nothing yet would lose its paint each time.
-        val mark = shown?.let { cover(it, way, paints) }
-        val kept = shown?.let { paints[it.id] }
-        val parts = locals(look, masks, bases, way, paints)
-        if (shown != null && kept != null) paints[shown.id] = kept
-        develop(Develop(look, bases.base, bases.middle), parts, mark, pixels, result, width, height, 0, height)
-        to.setPixels(result, 0, width, 0, 0, width, height)
-    }
-}
-
-/** Puts [look] and [masks] on the whole [photo], in place, a strip at a time, so a big photo doesn't need twice the memory. */
-internal suspend fun render(photo: Bitmap, look: Look, bases: Bases, masks: List<Mask> = emptyList(), way: Way? = null) {
-    if (look.untouched && masks.all(Mask::idle)) return
-    val develop = Develop(look, bases.base, bases.middle)
-    val parts = if (way == null) emptyList() else locals(look, masks, bases, way, HashMap())
-    val rows = min(photo.height, STRIP)
-    val from = IntArray(photo.width * rows)
-    val to = IntArray(from.size)
-    for (top in 0 until photo.height step rows) {
-        val n = min(rows, photo.height - top)
-        photo.getPixels(from, 0, photo.width, 0, top, photo.width, n)
-        develop(develop, parts, null, from, to, photo.width, photo.height, top, n)
-        photo.setPixels(to, 0, photo.width, 0, top, photo.width, n)
-    }
-}
-
-private const val STRIP = 256
-
-/** [rows] rows of a [width] by [height] picture, from row [top] on, shared between the phone's processors. */
-private suspend fun develop(develop: Develop, parts: List<Local>, mark: Cover?, from: IntArray, to: IntArray, width: Int, height: Int, top: Int, rows: Int) = coroutineScope {
-    val shares = min(Runtime.getRuntime().availableProcessors().coerceIn(1, 8), rows)
-    repeat(shares) { share ->
-        launch(Dispatchers.Default) {
-            val scratch = Develop.Scratch()
-            for (y in rows * share / shares until rows * (share + 1) / shares) {
-                ensureActive()
-                row(develop, parts, mark, from, to, y * width, top + y, width, height, scratch)
-            }
+    fun draw(look: Look, masks: List<Mask>, shown: Mask?, to: Bitmap) {
+        val wanted = DETAIL.map { look[it] }
+        if (wanted != detail) {
+            if (detailed !== source) detailed.close()
+            detailed = source.detailed(look)
+            detail = wanted
         }
+        detailed.draw(bases, look, masks, shown, way, paints, 0, source.height, result)
+        to.setPixels(result, 0, source.width, 0, 0, source.width, source.height)
     }
 }
 
-/** One row with everything on it. What each part changes is added up, so their order doesn't matter. */
-internal fun row(develop: Develop, parts: List<Local>, mark: Cover?, from: IntArray, to: IntArray, at: Int, y: Int, width: Int, height: Int, scratch: Develop.Scratch) {
-    develop.row(from, to, at, y, width, height, scratch)
-    if (parts.isEmpty() && mark == null) return
-    val cover = scratch.cover(width)
-    val (plain, own) = scratch.colours(width)
-    if (parts.isNotEmpty()) System.arraycopy(to, at, plain, 0, width)
-    for (part in parts) {
-        if (part.develop == null || !part.cover.row(y, width, cover)) continue
-        part.develop.row(from, own, at, y, width, height, scratch, put = 0, only = cover)
-        for (x in 0 until width) {
-            val a = cover[x]
-            if (a <= 0.002f) continue
-            val p = plain[x]
-            val o = own[x]
-            val t = to[at + x]
-            to[at + x] = (t and (0xFF shl 24)) or (add(t, o, p, a, 16) shl 16) or (add(t, o, p, a, 8) shl 8) or add(t, o, p, a, 0)
+/** Puts [look] and [masks] on [source], as [to] or a new picture. [bases] were measured on the copy on the screen, so it looks as it did there. */
+internal suspend fun render(source: Source, look: Look, bases: Native, masks: List<Mask> = emptyList(), way: Way? = null, to: Bitmap? = null): Bitmap {
+    val out = to ?: Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888, false)
+    val detailed = source.detailed(look)
+    try {
+        val strip = IntArray(source.width * min(source.height, STRIP))
+        val paints = HashMap<Int, Paint>()
+        for (top in 0 until source.height step STRIP) {
+            currentCoroutineContext().ensureActive()
+            val n = min(STRIP, source.height - top)
+            detailed.draw(bases, look, if (way == null) emptyList() else masks, null, way ?: NO_WAY, paints, top, n, strip)
+            out.setPixels(strip, 0, source.width, 0, top, source.width, n)
         }
+    } finally {
+        if (detailed !== source) detailed.close()
     }
-    if (mark != null && mark.row(y, width, cover)) for (x in 0 until width) {
-        val a = cover[x] * 0.55f
-        val t = to[at + x]
-        fun mixed(shift: Int, red: Int) = ((t shr shift and 255) * (1 - a) + red * a).toInt()
-        to[at + x] = (t and (0xFF shl 24)) or (mixed(16, 235) shl 16) or (mixed(8, 40) shl 8) or mixed(0, 50)
-    }
+    return out
 }
 
-private fun add(now: Int, own: Int, plain: Int, share: Float, shift: Int): Int =
-    ((now shr shift and 255) + share * ((own shr shift and 255) - (plain shr shift and 255)) + 0.5f).toInt().coerceIn(0, 255)
+private val NO_WAY = Way(FloatArray(6))
+private const val STRIP = 512

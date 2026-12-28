@@ -19,8 +19,8 @@ import app.plainwright.light.data.Opened
 import app.plainwright.light.data.Pictures
 import app.plainwright.light.data.Work
 import app.plainwright.light.data.Works
-import app.plainwright.light.image.Bases
 import app.plainwright.light.image.Screen
+import app.plainwright.light.image.Source
 import app.plainwright.light.image.auto
 import app.plainwright.light.image.cut
 import app.plainwright.light.image.pixels
@@ -125,7 +125,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     private val written = ConcurrentHashMap<String, String>()
     private var opening: Job? = null
     private var drawing: Job? = null
-    private var screen: Screen? = null
+    private var onScreen: Bitmap? = null
 
     /** The photo as it looks now, and as it was. */
     private val pictures = MutableStateFlow<Picture?>(null)
@@ -227,7 +227,9 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
                     // Three, so that the one on the screen is never the one being drawn into.
                     bitmaps = List(3) { Bitmap.createBitmap(original.width, original.height, Bitmap.Config.ARGB_8888, photo.preview.hasAlpha()) }
                     made = shape
-                    Screen(original, shape.way(photo.preview.width, photo.preview.height)).also { ready = it; screen = it }
+                    onScreen = original
+                    val way = shape.way(photo.preview.width, photo.preview.height)
+                    Screen(source(photo, original, shape), way).also { ready = it }
                 }
                 val to = bitmaps[next++ % bitmaps.size]
                 on.draw(look, masks, marked, to)
@@ -242,7 +244,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
         viewModelScope.launch {
             put()
             drawing?.cancel()
-            screen = null
+            onScreen = null
             pictures.value = null
             handle.remove<String>(WORK)
             flow.value = EditorState()
@@ -251,15 +253,19 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
         }
     }
 
+    /** What the engine draws from: what the camera measured, cut like [picture], or [picture] itself. */
+    private fun source(photo: Opened, picture: Bitmap, shape: Shape): Source =
+        photo.raw?.cut(shape.way(photo.preview.width, photo.preview.height), picture.width, picture.height) ?: Source.of(picture)
+
     /** The finished picture, small, for the home page. */
     private suspend fun small(photo: Opened, edit: Edit): Bitmap {
         val whole = cut(photo.preview, edit.shape)
         val (wide, high) = sized(whole.width, whole.height, HOME)
-        val out = whole.scale(wide, high).copy(Bitmap.Config.ARGB_8888, true)
         // The way back to the photo, as if all of it were as small as this.
         val by = wide.toFloat() / whole.width
-        render(out, edit.look, Bases.of(out), edit.masks, edit.shape.way(photo.preview.width, photo.preview.height).scaled(1 / by))
-        return out
+        val way = edit.shape.way(photo.preview.width, photo.preview.height).scaled(1 / by)
+        val small = photo.raw?.cut(way, wide, high) ?: Source.of(whole.scale(wide, high))
+        return small.use { source -> source.bases().use { render(source, edit.look, it, edit.masks, way) }.apply { setHasAlpha(whole.hasAlpha()) } }
     }
 
     /** A slider being moved. */
@@ -311,9 +317,9 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
 
     /** Lets the app pick a place to start. Whatever was set for colour stays. */
     fun auto() {
-        val pixels = screen?.pixels ?: return
+        val picture = onScreen ?: return
         viewModelScope.launch {
-            val look = withContext(Dispatchers.Default) { auto(pixels, flow.value.edits.now.look) }
+            val look = withContext(Dispatchers.Default) { auto(picture.pixels(), flow.value.edits.now.look) }
             change(look)
         }
     }
@@ -338,7 +344,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     /** The photo in each of [looks], small. One after the other, as fast as the phone can. */
     fun samples(looks: List<Look>): Flow<Map<Look, ImageBitmap>> = pictures.map { it?.small }.distinctUntilChanged().transformLatest { small ->
         if (small == null) return@transformLatest
-        val screen = Screen(small, Shape().way(small.width, small.height))
+        val screen = Screen(Source.of(small), Shape().way(small.width, small.height))
         val done = LinkedHashMap<Look, ImageBitmap>()
         for (look in looks.distinct()) {
             val to = Bitmap.createBitmap(small.width, small.height, Bitmap.Config.ARGB_8888)
@@ -366,13 +372,8 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
                     batches.value = Batch(i, photos.size)
                     val ok = attempt {
                         val photo = Pictures.open(app, uri, PREVIEW)
-                        val picture = Pictures.full(app, uri)
-                        try {
-                            render(picture, look, Bases.of(photo.preview))
-                            Pictures.saveToGallery(app, picture, photo.name)
-                        } finally {
-                            picture.recycle()
-                        }
+                        val picture = withPicture(photo, Edit(look), null) { Pictures.saveToGallery(app, it, photo.name) }
+                        picture ?: throw IOException("Couldn't save it")
                     }
                     if (ok != null) saved++
                 }
@@ -423,18 +424,31 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
 
     private suspend fun <T> withPicture(photo: Opened, edit: Edit, side: Int?, use: (Bitmap) -> T): T? = attempt {
         // Measured on the copy on the screen, so the saved photo looks as it did there.
-        val bases = Bases.of(cut(photo.preview, edit.shape))
+        val bases = source(photo, cut(photo.preview, edit.shape), edit.shape).use(Source::bases)
         // Read smaller to begin with, which is quicker and sharper than shrinking what comes out.
         val (_, _, w, h) = edit.shape.pixels(photo.width, photo.height)
         val (wide, high) = sized(w, h, side)
-        val full = Pictures.full(app, photo.uri, side?.let { (maxOf(wide, high).toFloat() / maxOf(w, h) * maxOf(photo.width, photo.height)).roundToInt() })
-        val way = edit.shape.way(full.width, full.height)
-        val made = cut(full, edit.shape)
-        if (made !== full) full.recycle()
-        // Rounding can leave it a pixel off.
-        val picture = if (made.width == wide && made.height == high) made else made.scale(wide, high).also { made.recycle() }
+        val most = side?.let { (maxOf(wide, high).toFloat() / maxOf(w, h) * maxOf(photo.width, photo.height)).roundToInt() }
+        val picture = bases.use {
+            if (photo.raw != null) {
+                val full = Pictures.raw(app, photo.uri, most) ?: throw IOException("Can't read it any more")
+                val (_, _, x, _) = edit.shape.pixels(full.width, full.height)
+                val way = edit.shape.way(full.width, full.height).scaled(x.toFloat() / wide)
+                // Not cut when there is nothing to cut, so it is in memory only once.
+                val whole = edit.shape.untouched && full.width == wide && full.height == high
+                val made = if (whole) full else full.use { it.cut(way, wide, high) }
+                made.use { render(it, edit.look, bases, edit.masks, way) }
+            } else {
+                val full = Pictures.full(app, photo.uri, most)
+                val way = edit.shape.way(full.width, full.height)
+                val made = cut(full, edit.shape)
+                if (made !== full) full.recycle()
+                // Rounding can leave it a pixel off.
+                val sized = if (made.width == wide && made.height == high) made else made.scale(wide, high).also { made.recycle() }
+                if (edit.look.untouched && edit.masks.all(Mask::idle)) sized else Source.of(sized).use { render(it, edit.look, bases, edit.masks, way, to = sized) }
+            }
+        }
         try {
-            render(picture, edit.look, bases, edit.masks, way)
             use(picture)
         } finally {
             picture.recycle()

@@ -5,9 +5,14 @@ enum class Dial(val group: Group, val most: Int = 100, val least: Int = -most) {
     EXPOSURE(Group.LIGHT, 400), CONTRAST(Group.LIGHT), HIGHLIGHTS(Group.LIGHT), SHADOWS(Group.LIGHT), WHITES(Group.LIGHT), BLACKS(Group.LIGHT),
     TEMPERATURE(Group.COLOUR), TINT(Group.COLOUR), VIBRANCE(Group.COLOUR), SATURATION(Group.COLOUR),
     CLARITY(Group.EFFECTS), VIGNETTE(Group.EFFECTS), GRAIN(Group.EFFECTS, least = 0),
+
+    // New ones go to the end: the order is how looks are saved.
+    SHARPEN(Group.DETAIL, least = 0), NOISE(Group.DETAIL, least = 0), COLOUR_NOISE(Group.DETAIL, least = 0),
+    SHADOW_HUE(Group.GRADING, 359, 0), SHADOW_TINT(Group.GRADING, least = 0), MIDDLE_HUE(Group.GRADING, 359, 0), MIDDLE_TINT(Group.GRADING, least = 0),
+    LIGHT_HUE(Group.GRADING, 359, 0), LIGHT_TINT(Group.GRADING, least = 0),
 }
 
-enum class Group { LIGHT, COLOUR, EFFECTS }
+enum class Group { LIGHT, COLOUR, EFFECTS, DETAIL, GRADING }
 
 /** Where every slider stands, the colour mixer and the curves. A photo as it was taken is [Look] with nothing in it. */
 @ConsistentCopyVisibility
@@ -51,7 +56,8 @@ data class Look private constructor(private val values: Map<Dial, Int>, val mix:
 
 /** "+1.25" for exposure, "+30" for the others, and "0". */
 fun shown(dial: Dial, value: Int): String {
-    val sign = if (value > 0) "+" else if (value < 0) "-" else ""
+    if (dial.most == 359) return "$value°"
+    val sign = if (value > 0 && dial.least < 0) "+" else if (value < 0) "-" else ""
     val v = kotlin.math.abs(value)
     return sign + if (dial == Dial.EXPOSURE && v != 0) "${v / 100}.${(v % 100).toString().padStart(2, '0')}" else v.toString()
 }

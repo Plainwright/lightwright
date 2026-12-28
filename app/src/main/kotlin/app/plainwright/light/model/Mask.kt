@@ -42,13 +42,12 @@ const val MOST_MASKS = 8
 
 /** Straight-line maths between a cut picture's pixels and the photo's [Spot]s: x = a[0] + a[1] * px + a[2] * py, and y with the next three. */
 class Way(private val a: FloatArray) {
+    /** All six, as the engine reads them. */
+    val numbers: FloatArray get() = a
+
     fun x(px: Float, py: Float) = a[0] + a[1] * px + a[2] * py
 
     fun y(px: Float, py: Float) = a[3] + a[4] * px + a[5] * py
-
-    /** How much x and y change from one pixel to the next one on its right. */
-    val stepX: Float get() = a[1]
-    val stepY: Float get() = a[4]
 
     /** The same for a picture whose pixels are [by] times as large. */
     fun scaled(by: Float) = Way(floatArrayOf(a[0], a[1] * by, a[2] * by, a[3], a[4] * by, a[5] * by))

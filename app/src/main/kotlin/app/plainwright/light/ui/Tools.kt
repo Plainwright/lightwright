@@ -64,7 +64,7 @@ import kotlin.math.roundToInt
 /** The tools, as they lie next to each other at the bottom, and how much room each needs under the photo. */
 enum class Tool(val title: Int, val icon: ImageVector, val height: Int) {
     PRESETS(R.string.presets, Icons.Outlined.FilterVintage, 184), LIGHT(R.string.light, Icons.Outlined.LightMode, 256), COLOUR(R.string.colour, Icons.Outlined.Palette, 256),
-    EFFECTS(R.string.effects, Icons.Outlined.AutoAwesome, 200), MASKS(R.string.masks, Icons.Outlined.Lens, 256), CROP(R.string.crop, Icons.Outlined.Crop, 148),
+    EFFECTS(R.string.effects, Icons.Outlined.AutoAwesome, 256), MASKS(R.string.masks, Icons.Outlined.Lens, 256), CROP(R.string.crop, Icons.Outlined.Crop, 148),
 }
 
 /** The row under the thumb. A tap on the tool that is out puts it away again. */

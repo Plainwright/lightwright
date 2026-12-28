@@ -1,0 +1,30 @@
+[package]
+name = "lightwright-engine"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+description = "The part of LightWright that works on pixels: RAW photos, light, colour and detail"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "lightwright"
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+rayon = "1"
+# RAW photos and light, by the ArtCraft Team, under the MIT License or the Apache License 2.0. See NOTICE.
+craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "055e7b110e6aab9f0ca7fe6b2666cc110ea08831" }
+craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "055e7b110e6aab9f0ca7fe6b2666cc110ea08831" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Tests run this too: quick enough to work on whole pictures, and without files that only a debugger needs.
+[profile.dev]
+opt-level = 2
+debug = 0

@@ -3,6 +3,27 @@
 Everything added, changed or removed in LightWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.2.0] - unreleased
+
+### Added
+- **RAW photos.** Open what the camera's sensor measured: DNG, and the files of Canon (CR2, CR3, CRW), Nikon (NEF), Sony (ARW), Fujifilm (RAF),
+  Olympus and OM (ORF), Panasonic (RW2), Pentax (PEF), Samsung (SRW) and Hasselblad cameras. There is more light in them than a screen can show, so
+  Highlights and Exposure can bring back a sky that is white in the JPG. "Open RAW" on the home page finds files that a gallery doesn't show.
+- **Detail,** next to Effects: Sharpness, Noise and Colour noise.
+- **Grading,** next to the mixer: a tint of its own for the shadows, the middle tones and the highlights.
+
+### Changed
+- The part that works on pixels is now written in Rust and works outside the memory Android gives an app, which leaves more room for big photos.
+- The download is bigger than before, because the engine is in it.
+
+### Good to know
+- RAW photos were tested with files made for the tests, and not yet with a file from every camera. If yours doesn't open or has odd colours,
+  please report it with the camera's name.
+- Noise and sharpness are worked out for the whole photo, not for a mask.
+
+### Permissions
+- None, as before.
+
 ## [0.1.0] - 2026-12-28
 
 The first test release. The APK on the Releases page is signed and has a SHA-256 checksum next to it.

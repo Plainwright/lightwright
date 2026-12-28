@@ -38,14 +38,21 @@ class CoverTest {
         }
     }
 
+    /** How much of a mask lies on one spot, as the engine sees it. */
+    private inner class On(private val mask: Mask, private val paint: Paint? = null) {
+        fun at(u: Float, v: Float) = Engine.cover(numbers(mask), paint?.sheet, u, v)
+    }
+
+    private fun Paint.at(u: Float, v: Float) = On(Mask(1, Pick.BRUSH), this).at(u, v)
+
     @Test fun gradientAndCircle() {
-        val g = Cover(Mask(1, Pick.GRADIENT, from = Spot(0f, 0.1f), to = Spot(0f, 0.3f)), straight, null)
+        val g = On(Mask(1, Pick.GRADIENT, from = Spot(0f, 0.1f), to = Spot(0f, 0.3f)))
         assertEquals(1f, g.at(0.9f, 0.05f), 0f)
         assertEquals(0.5f, g.at(0.2f, 0.2f), 0.01f)
         assertEquals(0f, g.at(0.2f, 0.4f), 0f)
-        val c = Cover(Mask(1, Pick.CIRCLE, from = Spot(0.5f, 0.25f), wide = 0.2f, high = 0.1f, angle = 90f), straight, null)
+        val c = On(Mask(1, Pick.CIRCLE, from = Spot(0.5f, 0.25f), wide = 0.2f, high = 0.1f, angle = 90f))
         assertEquals(1f, c.at(0.5f, 0.25f), 0f)
-        assertEquals(0f, c.at(0.65f, 0.25f), 0f)
+        assertEquals(0f, c.at(0.65f, 0.25f), 1e-5f)
         assertTrue(c.at(0.5f, 0.38f) > 0.1f)
     }
 
@@ -62,10 +69,7 @@ class CoverTest {
 
     private fun rows(pixels: IntArray, look: Look, masks: List<Mask>): IntArray {
         val out = IntArray(pixels.size)
-        val scratch = Develop.Scratch()
-        val bases = Bases(pixels, 100, 50)
-        val parts = locals(look, masks, bases, straight, HashMap())
-        for (y in 0 until 50) row(Develop(look, bases.base, bases.middle), parts, null, pixels, out, y * 100, y, 100, 50, scratch)
+        Source.of(pixels, 100, 50).use { s -> s.bases().use { s.draw(it, look, masks, null, straight, HashMap(), 0, 50, out) } }
         return out
     }
 

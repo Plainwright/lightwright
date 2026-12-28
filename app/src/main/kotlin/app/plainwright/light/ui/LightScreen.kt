@@ -12,6 +12,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -98,7 +100,6 @@ import app.plainwright.light.R
 import app.plainwright.light.data.Pictures
 import app.plainwright.light.data.Work
 import app.plainwright.light.image.pixels
-import app.plainwright.light.model.Group
 import app.plainwright.light.model.PRESETS
 import app.plainwright.light.model.Pick
 import app.plainwright.light.model.Shape
@@ -135,7 +136,10 @@ fun LightScreen(model: EditorViewModel, onAbout: () -> Unit) {
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { model.open(it) } }
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-    if (state.photo == null) Home(state.opening, works, model, bar, choose, onAbout) else Darkroom { Editor(state, model, bar, leave) }
+    // Not every phone's gallery shows RAW photos, and some apps give their files no type at all.
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { model.open(it) } }
+    val browse = { file.launch(arrayOf("image/*", "application/octet-stream")) }
+    if (state.photo == null) Home(state.opening, works, model, bar, choose, browse, onAbout) else Darkroom { Editor(state, model, bar, leave) }
 }
 
 /** The way to something new, and everything someone worked on, the last changed first. */
@@ -205,7 +209,7 @@ private fun show(context: android.content.Context, picture: Uri) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Home(opening: Boolean, works: List<Work>?, model: EditorViewModel, bar: SnackbarHostState, onOpen: () -> Unit, onAbout: () -> Unit) {
+private fun Home(opening: Boolean, works: List<Work>?, model: EditorViewModel, bar: SnackbarHostState, onOpen: () -> Unit, onFile: () -> Unit, onAbout: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -223,6 +227,7 @@ private fun Home(opening: Boolean, works: List<Work>?, model: EditorViewModel, b
                     Icon(Icons.Default.AddPhotoAlternate, null, Modifier.padding(end = 10.dp))
                     Text(stringResource(R.string.open_photo), fontWeight = FontWeight.Bold)
                 }
+                OutlinedButton(onClick = onFile, modifier = Modifier.height(60.dp), shape = MaterialTheme.shapes.large) { Text(stringResource(R.string.open_raw), fontWeight = FontWeight.Bold) }
             }
         } else BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val wide = maxWidth > maxHeight
@@ -234,6 +239,7 @@ private fun Home(opening: Boolean, works: List<Work>?, model: EditorViewModel, b
                         Icon(Icons.Default.AddPhotoAlternate, null, Modifier.padding(end = 12.dp))
                         Text(stringResource(R.string.open_photo), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
+                    OutlinedButton(onClick = onFile, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.large) { Text(stringResource(R.string.open_raw), fontWeight = FontWeight.Bold) }
                     Text(stringResource(R.string.home_promise), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -279,7 +285,12 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {},
+                title = {
+                    if (photo.raw != null) Text(
+                        "RAW", Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                    )
+                },
                 navigationIcon = { IconButton(onClick = onLeave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
                     IconButton(onClick = model::undo, enabled = state.edits.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
@@ -331,7 +342,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
                         Tool.PRESETS -> Presets(state, model, onKeep = { naming = true })
                         Tool.LIGHT -> LightTool(state, model)
                         Tool.COLOUR -> ColourTool(state, model)
-                        Tool.EFFECTS -> Dials(Group.EFFECTS, state, model)
+                        Tool.EFFECTS -> EffectsTool(state, model)
                         Tool.MASKS -> Masks(state, model, brush, onBrush = { brush = it })
                         else -> CropTool(
                             shape, onTilt = { tilting = it },

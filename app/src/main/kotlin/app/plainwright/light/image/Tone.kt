@@ -2,8 +2,6 @@
 package app.plainwright.light.image
 
 import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
@@ -44,54 +42,10 @@ internal fun displayTone(y: Float, contrast: Float, whites: Float, blacks: Float
     return o.coerceIn(0f, 1f)
 }
 
-/**
- * What to multiply a pixel by after its exposure was raised by [gain], so its brightest channel [peak] rolls towards white instead of
- * clipping. Below middle tones nothing changes; the photo's own white stays white, and brighter stays brighter.
- */
-internal fun exposureScale(peak: Float, gain: Float): Float {
-    if (gain <= 1f || peak <= KNEE) return 1f
-    val m = peak / gain
-    val f = if (m >= 1f) 1 + (m - 1) * gain else {
-        val zw = (gain - KNEE) / (1 - KNEE)
-        val z = (peak - KNEE) / (1 - KNEE)
-        KNEE + (1 - KNEE) * z * (1 + z / (zw * zw)) / (1 + z)
-    }
-    return f / peak
-}
-
-private const val KNEE = 0.5f
-
 /** How many stops Shadows and Highlights move a pixel whose surroundings are [base] stops from middle grey. */
 internal fun localStops(highlights: Float, shadows: Float, base: Float): Float {
     val dark = 1 - smooth(-4.8f, 0.3f, base)
     return shadows * 1.7f * dark * sqrt(dark) + highlights * 1.7f * smooth(-1f, 2.8f, base)
-}
-
-/** How many stops Clarity moves a pixel that is [detail] stops from its surroundings, which are [base] stops from middle grey. */
-internal fun clarityStops(clarity: Float, detail: Float, base: Float): Float =
-    clarity * 0.85f * detail.coerceIn(-2.5f, 2.5f) * (0.35f + 0.65f * exp(-(base / 3.2f) * (base / 3.2f)))
-
-/** Smooth noise from -1 to 1. The same place always gives the same, so grain on the screen is the grain in the saved photo. */
-internal fun noise(x: Float, y: Float): Float {
-    val x0 = floor(x)
-    val y0 = floor(y)
-    val fx = x - x0
-    val fy = y - y0
-    val i = x0.toInt()
-    val j = y0.toInt()
-    val u = fx * fx * (3 - 2 * fx)
-    val v = fy * fy * (3 - 2 * fy)
-    val a = speck(i, j) + (speck(i + 1, j) - speck(i, j)) * u
-    val b = speck(i, j + 1) + (speck(i + 1, j + 1) - speck(i, j + 1)) * u
-    return a + (b - a) * v
-}
-
-private fun speck(i: Int, j: Int): Float {
-    var v = i * 0x8da6b343.toInt() xor j * 0xd8163841.toInt() xor 0x5bd1e995
-    v = v xor (v ushr 13)
-    v *= 0x5bd1e995
-    v = v xor (v ushr 15)
-    return (v and 0xffff) / 32768f - 1
 }
 
 /** Stops from middle grey. */
@@ -102,3 +56,8 @@ internal fun toLinear(v: Float): Float = if (v <= 0.04045f) v / 12.92f else ((v 
 internal fun toEncoded(v: Float): Float = if (v <= 0.0031308f) v * 12.92f else 1.055f * v.pow(1 / 2.4f) - 0.055f
 
 internal fun near(a: Float, b: Float) = abs(a - b) < 1e-6f
+
+private val LINEAR = FloatArray(256) { toLinear(it / 255f) }
+
+internal fun luminance(colour: Int): Float =
+    LINEAR[colour shr 16 and 255] * 0.2126f + LINEAR[colour shr 8 and 255] * 0.7152f + LINEAR[colour and 255] * 0.0722f

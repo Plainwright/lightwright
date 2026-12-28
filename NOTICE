@@ -3,8 +3,11 @@ Copyright (C) 2026 the Plainwright contributors. Licensed under the GNU General 
 
 Third-party material
 
-The light and colour maths in app/src/main/kotlin/app/plainwright/light/image/Develop.kt, Tone.kt, WhiteBalance.kt
-and Base.kt is ported to Kotlin, and shortened, from craft-libs and LightCraft by the ArtCraft Team:
+RAW photos are read and developed by craft-raw and craft-develop, which are part of craft-libs by the ArtCraft Team and are built into the
+app unchanged (revision 055e7b110e6aab9f0ca7fe6b2666cc110ea08831):
+  https://github.com/storytold/craft-libs
+The light and colour maths in rust/src/develop.rs and rust/src/base.rs, and in Tone.kt and WhiteBalance.kt in
+app/src/main/kotlin/app/plainwright/light/image, is shortened from craft-libs and LightCraft by the same team:
   https://github.com/storytold/craft-libs (crates/develop, revision ef61dfcc77558e2c2caea9664c19b35c31a54456)
   https://github.com/storytold/lightcraft (crates/pipeline and crates/color, revision 22b0853abf985563e7d6c5805f9a4cfa28419a41)
 Both are offered under the MIT License or the Apache License 2.0; it is used here under the MIT License:
@@ -31,5 +34,8 @@ Both are offered under the MIT License or the Apache License 2.0; it is used her
   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
+
+The other Rust packages built into the app are listed with their versions in rust/Cargo.lock; each is under the MIT License, the Apache License
+2.0 or a licence as free as those.
 
 LightWright is not affiliated with or endorsed by ArtCraft. OkLab is by Björn Ottosson.
