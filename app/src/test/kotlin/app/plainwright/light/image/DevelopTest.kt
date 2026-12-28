@@ -183,7 +183,12 @@ class DevelopTest {
         val good = auto(picture(0, 256), Look())
         assertTrue("$good", kotlin.math.abs(good[Dial.EXPOSURE]) <= 40 && good[Dial.WHITES] == 0 && good[Dial.BLACKS] == 0)
         assertTrue(auto(picture(200, 256), Look())[Dial.EXPOSURE] < 0)
+        // A light sky over dark hills, and nothing near white: no reason to make it darker.
+        val evening = picture(130, 200) + picture(30, 90)
+        assertTrue("${auto(evening, Look())}", auto(evening, Look())[Dial.EXPOSURE] >= 0)
         assertEquals(20, auto(picture(0, 256), look(Dial.TEMPERATURE to 20))[Dial.TEMPERATURE])
         assertEquals(Look(), auto(IntArray(0), Look()))
+        assertEquals(-100, auto(picture(0, 256), look(Dial.SATURATION to -100))[Dial.SATURATION])
+        assertEquals(40, auto(picture(0, 256), look(Dial.VIBRANCE to 40))[Dial.VIBRANCE])
     }
 }

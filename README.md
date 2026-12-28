@@ -4,7 +4,7 @@
 
 A free, open-source app for photo colour and light for Android, part of [Plainwright](https://plainwright.app): everyday apps with no ads, no paywalls and no account.
 
-> **Status: in development, version 0.0.3.** There is no release yet. Sliders for light, colour and effects, Auto, presets of your own, cropping, and saving or sharing a copy at full size work. The features below are the plan and may change before release.
+> **Status: in development, version 0.0.4.** There is no release yet. Sliders for light, colour and effects, Auto, presets of your own, cropping, and saving or sharing a copy at full size work. The features below are the plan and may change before release.
 > To hear when it's out, join the list at [plainwright.app](https://plainwright.app/#join).
 
 LightWright is for getting light and colour right. The tools other apps keep for subscribers, such as masks, healing and RAW editing, are planned to be free here.

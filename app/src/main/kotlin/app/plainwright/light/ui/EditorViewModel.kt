@@ -174,7 +174,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
 
     fun crop(on: Boolean) = flow.update { it.copy(cropping = on) }
 
-    /** Lets the app pick a place to start. Whatever was set for temperature and tint stays. */
+    /** Lets the app pick a place to start. Whatever was set for colour stays. */
     fun auto() {
         val pixels = screen?.pixels ?: return
         viewModelScope.launch {

@@ -68,4 +68,9 @@
     <string name="leave_body">Your changes will be lost. The photo itself stays as it is.</string>
     <string name="leave">Leave</string>
     <string name="keep_editing">Keep editing</string>
+    <string name="forget_title">Delete this look?</string>
+    <string name="forget_body">%1$s will be gone. Photos you saved with it stay as they are.</string>
+    <string name="delete">Delete</string>
+    <string name="replace">Replace</string>
+    <string name="name_taken">You already have a look with this name.</string>
 </resources>

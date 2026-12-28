@@ -8,7 +8,8 @@ import kotlin.math.roundToInt
 
 /**
  * A good place to start for a photo that already looks like a photo: it brings a dark or pale picture halfway to the middle, stretches it
- * to use black and white, and opens deep shadows or a bright sky only when there is much of them. Temperature and tint stay as they are.
+ * to use black and white, and opens deep shadows or a bright sky only when there is much of them. Colour stays as it is, but for a
+ * little vibrance when there is none; so a grey picture stays grey.
  */
 internal fun auto(pixels: IntArray, look: Look): Look {
     val counts = IntArray(256)
@@ -29,7 +30,9 @@ internal fun auto(pixels: IntArray, look: Look): Look {
         return 255
     }
     fun part(tones: IntRange) = tones.sumOf { counts[it] }.toFloat() / n
-    val exposure = ((-0.9 - stops / n) * 0.5).coerceIn(-0.8, 1.3)
+    val wanted = ((-0.6 - stops / n) * 0.5).coerceIn(-0.8, 1.3)
+    // Only a picture with much that is nearly white is made darker; one that is merely light is left as it is.
+    val exposure = if (wanted < 0) wanted * min(1f, part(225..255) * 4) else wanted
     val white = at(0.995f)
     val black = at(0.005f)
     return look
@@ -39,6 +42,5 @@ internal fun auto(pixels: IntArray, look: Look): Look {
         .with(Dial.SHADOWS, min(50, (part(0..40) * 110).roundToInt()))
         .with(Dial.WHITES, ((240 - white) * 0.8f).roundToInt().coerceIn(0, 60))
         .with(Dial.BLACKS, -((black - 12) * 1.5f).roundToInt().coerceIn(0, 60))
-        .with(Dial.VIBRANCE, 15)
-        .with(Dial.SATURATION, 0)
+        .let { if (it[Dial.VIBRANCE] == 0) it.with(Dial.VIBRANCE, 15) else it }
 }
