@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -113,6 +114,7 @@ import app.plainwright.light.model.Look
 import app.plainwright.light.model.PRESETS
 import app.plainwright.light.model.Saved
 import app.plainwright.light.model.Shape
+import app.plainwright.light.model.Side
 import app.plainwright.light.model.shown
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -201,13 +203,16 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
     var naming by rememberSaveable { mutableStateOf(false) }
     var part by rememberSaveable { mutableStateOf(Part.LIGHT) }
     var original by remember(photo) { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var side by rememberSaveable { mutableStateOf<Int?>(null) }
     // The tilt under the finger; NaN when its slider is at rest.
     var tilting by remember(photo) { mutableFloatStateOf(Float.NaN) }
     LaunchedEffect(part, photo) { model.crop(part == Part.CROP) }
     val leave = { if (state.unsaved) leaving = true else model.close() }
     BackHandler(onBack = leave)
     val type = Pictures.type(photo.preview)
-    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { uri -> uri?.let { model.save(it) } }
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { uri -> uri?.let { model.save(side, it) } }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -216,11 +221,21 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
                 actions = {
                     IconButton(onClick = model::undo, enabled = state.edits.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
                     IconButton(onClick = model::redo, enabled = state.edits.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo)) }
-                    IconButton(onClick = { model.share() }, enabled = !state.working) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
-                    Button(
-                        onClick = { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) model.save() else place.launch(Pictures.copyName(photo.name, type)) },
-                        enabled = !state.working, modifier = Modifier.padding(horizontal = 8.dp),
-                    ) { Text(stringResource(R.string.save_copy), fontWeight = FontWeight.Bold) }
+                    val (_, _, w, h) = state.shape.pixels(photo.width, photo.height)
+                    // With no smaller size to offer, there is nothing to ask.
+                    val ask = Side.entries.any { it.most < maxOf(w, h) }
+                    Box {
+                        IconButton(onClick = { if (ask) sharing = true else model.share(null) }, enabled = !state.working) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                        SizeMenu(sharing, w, h, onClose = { sharing = false }) { model.share(it) }
+                    }
+                    Box(Modifier.padding(horizontal = 8.dp)) {
+                        val save = { most: Int? ->
+                            side = most
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) model.save(most) else place.launch(Pictures.copyName(photo.name, type))
+                        }
+                        Button(onClick = { if (ask) saving = true else save(null) }, enabled = !state.working) { Text(stringResource(R.string.save_copy), fontWeight = FontWeight.Bold) }
+                        SizeMenu(saving, w, h, onClose = { saving = false }, onPick = save)
+                    }
                 },
             )
         },
@@ -341,13 +356,18 @@ private fun Presets(state: EditorState, model: EditorViewModel, onKeep: () -> Un
     val looks = remember(kept) { listOf(Look()) + kept.map(Saved::look) + PRESETS.map { it.second } }
     var deleting by remember { mutableStateOf<Saved?>(null) }
     val samples by remember(looks) { model.samples(looks) }.collectAsStateWithLifecycle(emptyMap())
-    Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Sample(stringResource(R.string.original), samples[Look()], state.look.untouched, onForget = null) { model.change(Look()) } }
             items(kept, key = Saved::name) { s -> Sample(s.name, samples[s.look], state.look == s.look, onForget = { deleting = s }) { model.change(s.look) } }
             items(PRESETS, key = { it.first }) { (name, look) -> Sample(stringResource(name), samples[look], state.look == look, onForget = null) { model.change(look) } }
         }
-        TextButton(onClick = onKeep, enabled = !state.look.untouched, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.save_look)) }
+        val copied by model.copied.collectAsStateWithLifecycle()
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            TextButton(onClick = onKeep, enabled = !state.look.untouched) { Text(stringResource(R.string.save_look)) }
+            TextButton(onClick = model::copyLook, enabled = !state.look.untouched && state.look != copied) { Text(stringResource(R.string.copy_look)) }
+            TextButton(onClick = { copied?.let(model::change) }, enabled = copied != null && copied != state.look) { Text(stringResource(R.string.paste_look)) }
+        }
     }
     deleting?.let { saved ->
         AlertDialog(

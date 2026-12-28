@@ -3,6 +3,16 @@
 Everything added, changed or removed in LightWright, newest first.
 Versions follow major.minor.patch.
 
+## [0.0.5] - 2026-12-28
+
+### Added
+- Copy look and Paste look, under Presets: use the look of one photo on the next, without its crop. It is still there after the app was
+  closed.
+- Save copy and Share ask for a size when the photo is large enough: full, or smaller, or a width of your own.
+
+### Permissions
+- None, as before.
+
 ## [0.0.4] - 2026-12-28
 
 ### Fixed
