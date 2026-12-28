@@ -1,0 +1,1 @@
+New since 0.1.0: RAW photos, sharpness and noise, and a tint of its own for shadows, middle tones and highlights. The part that works on pixels is now written in Rust.

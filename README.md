@@ -17,7 +17,7 @@ It's an alternative to apps like Adobe Lightroom mobile.
 - White balance, colour mixer and curves
 - Masks: brush, gradient and radial
 - Healing brush
-- RAW (DNG) photos
+- RAW photos, sharpness and noise
 - Presets you can save and share
 - Apply edits to many photos at once
 - Before and after view; edits can always be undone
@@ -32,7 +32,15 @@ Android 9 or newer.
 
 ## Build it yourself
 
-You need JDK 17 and the Android SDK (Android Studio includes both).
+You need JDK 17, the Android SDK (Android Studio includes both), the Android NDK, and [Rust](https://rustup.rs) 1.95 or newer for the part that
+works on pixels:
+
+```
+rustup target add aarch64-linux-android armv7-linux-androideabi
+```
+
+Set `ANDROID_NDK_HOME` to the folder the NDK is in, or `PW_NDK` in your `~/.gradle/gradle.properties`. With `-PPW_ABIS=arm64-v8a` only the version for
+64-bit phones is built, which is quicker.
 The shared Plainwright code lives in the `common/` folder as a git submodule, so clone with `--recursive`:
 
 ```
@@ -54,7 +62,7 @@ Pushing a version tag such as `v0.1.0` drafts a GitHub release with the signed A
 
 ## Thanks
 
-The light and colour maths is ported from [craft-libs](https://github.com/storytold/craft-libs) and [LightCraft](https://github.com/storytold/lightcraft) by the ArtCraft Team, under the MIT License; see [NOTICE](NOTICE). LightWright is not affiliated with them.
+RAW photos are read by [craft-libs](https://github.com/storytold/craft-libs), and the light and colour maths is ported from [craft-libs](https://github.com/storytold/craft-libs) and [LightCraft](https://github.com/storytold/lightcraft) by the ArtCraft Team, under the MIT License; see [NOTICE](NOTICE). LightWright is not affiliated with them.
 
 ## What changed
 
