@@ -29,11 +29,15 @@ import app.plainwright.light.model.Look
 import app.plainwright.light.model.Saved
 import app.plainwright.light.model.Shape
 import app.plainwright.light.model.readSaved
+import app.plainwright.light.model.sized
 import app.plainwright.light.model.write
+import java.io.IOException
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,9 +50,6 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** What is on the screen. [saved] is the edit that was last saved, so leaving asks only when something would be lost. */
 data class EditorState(
@@ -96,6 +97,11 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     /** The looks someone saved, the oldest first. */
     val kept: StateFlow<List<Saved>> = savedLooks
     val picture: StateFlow<Picture?> = pictures
+
+    private val copiedLook = MutableStateFlow(prefs.getString(COPIED, null)?.split(',')?.mapNotNull(String::toIntOrNull)?.let { Look.unpack(it.toIntArray()) })
+
+    /** The look that was copied last; null when none was. */
+    val copied: StateFlow<Look?> = copiedLook
 
     init {
         // Android may have closed the app in the background; the photo and the edit come back.
@@ -183,6 +189,14 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
         }
     }
 
+    /** Remembers the look, without the crop, for the next photos; also when the app was closed in between. */
+    fun copyLook() {
+        val look = flow.value.edits.now.look
+        copiedLook.value = look
+        prefs.edit { putString(COPIED, look.pack().joinToString(",")) }
+        viewModelScope.launch { channel.send(Event.Message(R.string.look_copied)) }
+    }
+
     fun keep(name: String) = store(savedLooks.value.filterNot { it.name == name } + Saved(name, flow.value.edits.now.look))
 
     fun forget(saved: Saved) = store(savedLooks.value - saved)
@@ -209,9 +223,9 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
 
     fun redo() { flow.update { it.copy(edits = it.edits.redo()) }; remember() }
 
-    /** Saves a copy: to the gallery, or to [to] where Android has no gallery folder for apps yet. */
-    fun save(to: Uri? = null) = work { photo, edit ->
-        val uri = withPicture(photo, edit) { picture ->
+    /** Saves a copy, its longer side at most [side]: to the gallery, or to [to] where Android has no gallery folder for apps yet. */
+    fun save(side: Int? = null, to: Uri? = null) = work { photo, edit ->
+        val uri = withPicture(photo, edit, side) { picture ->
             if (to != null) to.also { Pictures.write(app, picture, it) }
             else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Pictures.saveToGallery(app, picture, photo.name)
             else throw IOException("Needs a place")
@@ -220,8 +234,9 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
         channel.send(if (uri != null) Event.Message(R.string.saved, uri) else Event.Message(R.string.cant_save))
     }
 
-    fun share() = work { photo, edit ->
-        val intent = withPicture(photo, edit) { Pictures.share(app, it, photo.name) }
+    /** Hands a copy to another app, its longer side at most [side]. */
+    fun share(side: Int? = null) = work { photo, edit ->
+        val intent = withPicture(photo, edit, side) { Pictures.share(app, it, photo.name) }
         channel.send(if (intent != null) Event.Share(intent) else Event.Message(R.string.cant_save))
     }
 
@@ -239,12 +254,17 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
         }
     }
 
-    private suspend fun <T> withPicture(photo: Opened, edit: Edit, use: (Bitmap) -> T): T? = attempt {
+    private suspend fun <T> withPicture(photo: Opened, edit: Edit, side: Int?, use: (Bitmap) -> T): T? = attempt {
         // Measured on the copy on the screen, so the saved photo looks as it did there.
         val bases = Bases.of(cut(photo.preview, edit.shape))
-        val full = Pictures.full(app, photo.uri)
-        val picture = cut(full, edit.shape)
-        if (picture !== full) full.recycle()
+        // Read smaller to begin with, which is quicker and sharper than shrinking what comes out.
+        val (_, _, w, h) = edit.shape.pixels(photo.width, photo.height)
+        val (wide, high) = sized(w, h, side)
+        val full = Pictures.full(app, photo.uri, side?.let { (maxOf(wide, high).toFloat() / maxOf(w, h) * maxOf(photo.width, photo.height)).roundToInt() })
+        val made = cut(full, edit.shape)
+        if (made !== full) full.recycle()
+        // Rounding can leave it a pixel off.
+        val picture = if (made.width == wide && made.height == high) made else made.scale(wide, high).also { made.recycle() }
         try {
             render(picture, edit.look, bases)
             use(picture)
@@ -282,6 +302,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
         const val LOOK = "look"
         const val SHAPE = "shape"
         const val SAVED = "looks"
+        const val COPIED = "copied"
         const val SMALL = 160
 
         /** The longer side of the copy on the screen: sharp enough, and small enough to follow a slider. */
