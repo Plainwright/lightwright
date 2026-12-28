@@ -5,7 +5,7 @@ use crate::base::{Bases, stops};
 use crate::cover::{Cover, NUMBERS, SHEET, smooth};
 use crate::photo::{Photo, to_encoded, to_linear};
 use rayon::prelude::*;
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, LOG2_E, PI};
 use std::sync::OnceLock;
 
 /// A look as Kotlin worked it out (see Recipe.kt): single numbers, and then tables.
@@ -60,11 +60,15 @@ impl<'a> Look<'a> {
 }
 
 /// Room for one row's worth of numbers; each thread has its own.
-struct Room { colours: Vec<[f32; 3]>, alpha: Vec<u32>, base: Vec<[f32; 2]>, middle: Vec<[f32; 2]>, cover: Vec<f32>, plain: Vec<u32>, own: Vec<u32> }
+struct Room { colours: Vec<[f32; 3]>, alpha: Vec<u32>, base: Vec<[f32; 2]>, middle: Vec<[f32; 2]>, cover: Vec<f32>, plain: Vec<u32>, own: Vec<u32>, line: Line }
+
+/// The numbers of one row, each kind next to its own, so the processor can work on several pixels at once.
+struct Line { r: Vec<f32>, g: Vec<f32>, b: Vec<f32>, scale: Vec<f32> }
 
 impl Room {
     fn new(w: usize) -> Self {
-        Room { colours: vec![[0.0; 3]; w], alpha: vec![0; w], base: vec![[0.0; 2]; w], middle: vec![[0.0; 2]; w], cover: vec![0.0; w], plain: vec![0; w], own: vec![0; w] }
+        let line = Line { r: vec![0.0; w], g: vec![0.0; w], b: vec![0.0; w], scale: vec![0.0; w] };
+        Room { colours: vec![[0.0; 3]; w], alpha: vec![0; w], base: vec![[0.0; 2]; w], middle: vec![[0.0; 2]; w], cover: vec![0.0; w], plain: vec![0; w], own: vec![0; w], line }
     }
 }
 
@@ -88,16 +92,16 @@ impl Job<'_> {
     }
 
     fn row(&self, y: usize, looks: &[Look], covers: &[Cover], room: &mut Room, out: &mut [u32]) {
-        let Room { colours, alpha, base, middle, cover, plain, own } = room;
+        let Room { colours, alpha, base, middle, cover, plain, own, line } = room;
         self.photo.row(y, colours, alpha);
         self.bases.base.row(y, self.photo.height, base);
         self.bases.middle.row(y, self.photo.height, middle);
-        self.look(&looks[0], y, colours, alpha, base, middle, None, out);
+        self.look(&looks[0], y, colours, alpha, base, middle, line, out);
         // What each part changes is added up, so their order doesn't matter.
         if looks.len() > 1 { plain.copy_from_slice(out) }
         for (look, part) in looks[1..].iter().zip(covers) {
             if !part.row(&self.way, y, cover) { continue }
-            self.look(look, y, colours, alpha, base, middle, Some(cover), own);
+            self.look(look, y, colours, alpha, base, middle, line, own);
             for x in 0..out.len() {
                 let a = cover[x];
                 if a <= 0.002 { continue }
@@ -116,7 +120,7 @@ impl Job<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn look(&self, look: &Look, y: usize, colours: &[[f32; 3]], alpha: &[u32], base: &[[f32; 2]], middle: &[[f32; 2]], only: Option<&[f32]>, out: &mut [u32]) {
+    fn look(&self, look: &Look, y: usize, colours: &[[f32; 3]], alpha: &[u32], base: &[[f32; 2]], middle: &[[f32; 2]], line: &mut Line, out: &mut [u32]) {
         if look.untouched() && let crate::photo::Pixels::Argb(p) = &self.photo.pixels {
             out.copy_from_slice(&p[y * self.photo.width..][..out.len()]);
             return;
@@ -125,91 +129,111 @@ impl Job<'_> {
         let t = tables();
         let (width, height) = (self.photo.width, self.photo.height);
         let (exposure, vibrance, saturation, clarity, vignette, grain) = (n[1], n[2], n[3], n[4], n[5], n[6]);
-        let gain = exposure.exp2();
         let (balance, local, tone, mix, curves, grade) = (look.on(7), look.on(17), look.on(18), look.on(19), look.on(20), look.on(22));
-        let coloured = vibrance != 0.0 || saturation != 0.0 || mix || grade;
-        let dy = 2.0 * (y as f32 + 0.5) / height as f32 - 1.0;
-        // The size of a grain follows the picture, so it looks the same on the screen and in the saved photo.
-        let cell = 0.0014 * width.max(height) as f32;
-        for x in 0..out.len() {
-            if only.is_some_and(|o| o[x] <= 0.002) { continue }
-            let [mut r, mut g, mut b] = colours[x];
-            let mut scale = gain;
-            if local || clarity != 0.0 {
-                let light = r * 0.2126 + g * 0.7152 + b * 0.0722;
+        let w = out.len();
+        let (r, g, b, scale) = (&mut line.r[..w], &mut line.g[..w], &mut line.b[..w], &mut line.scale[..w]);
+        for x in 0..w { [r[x], g[x], b[x]] = colours[x] }
+        scale.fill(exposure.exp2());
+        if local || clarity != 0.0 {
+            for x in 0..w {
+                let light = r[x] * 0.2126 + g[x] * 0.7152 + b[x] * 0.0722;
                 let own = if light <= 1.0 { t.stops[(light.sqrt() * (STEPS - 1) as f32) as usize] } else { stops(light) };
                 if local {
                     let around = base[x][0] * own + base[x][1] + exposure;
-                    scale *= look.local[((around - LOCAL_FROM) / LOCAL_STEP + 0.5).clamp(0.0, (LOCAL - 1) as f32) as usize];
+                    scale[x] *= look.local[((around - LOCAL_FROM) / LOCAL_STEP + 0.5).clamp(0.0, (LOCAL - 1) as f32) as usize];
                 }
                 if clarity != 0.0 {
                     let around = middle[x][0] * own + middle[x][1];
-                    scale *= clarity_stops(clarity, own - around, around + exposure).exp2();
+                    scale[x] *= power(clarity_stops(clarity, own - around, around + exposure));
                 }
             }
-            if vignette != 0.0 {
+        }
+        if vignette != 0.0 {
+            let dy = 2.0 * (y as f32 + 0.5) / height as f32 - 1.0;
+            for (x, s) in scale.iter_mut().enumerate() {
                 let dx = 2.0 * (x as f32 + 0.5) / width as f32 - 1.0;
-                scale *= (vignette * 1.8 * smooth(0.55, 1.4, (dx * dx + dy * dy).sqrt())).exp2();
+                *s *= power(vignette * 1.8 * smooth(0.55, 1.4, (dx * dx + dy * dy).sqrt()));
             }
-            if balance {
-                let m = &n[8..17];
-                (r, g, b) = ((m[0] * r + m[1] * g + m[2] * b).max(0.0), (m[3] * r + m[4] * g + m[5] * b).max(0.0), (m[6] * r + m[7] * g + m[8] * b).max(0.0));
+        }
+        if balance {
+            let m: [f32; 9] = std::array::from_fn(|i| n[8 + i]);
+            for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) {
+                let c = [*r, *g, *b];
+                *r = (m[0] * c[0] + m[1] * c[1] + m[2] * c[2]).max(0.0);
+                *g = (m[3] * c[0] + m[4] * c[1] + m[5] * c[2]).max(0.0);
+                *b = (m[6] * c[0] + m[7] * c[1] + m[8] * c[2]).max(0.0);
             }
-            // A RAW photo has light over white of its own, and a curve that rolls it off; a JPG has to be kept from clipping here.
-            scale *= if look.on(21) { 1.0 } else { exposure_scale(r.max(g).max(b) * scale, scale) };
-            r *= scale; g *= scale; b *= scale;
-            let mut light = r * 0.2126 + g * 0.7152 + b * 0.0722;
-            if tone {
+        }
+        // A RAW photo has light over white of its own, and a curve that rolls it off; a JPG has to be kept from clipping here.
+        let raw = look.on(21);
+        for (((r, g), b), s) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()).zip(scale.iter()) {
+            let k = if raw { *s } else { s * exposure_scale(r.max(*g).max(*b) * s, *s) };
+            *r *= k; *g *= k; *b *= k;
+        }
+        if tone {
+            for x in 0..w {
+                let light = r[x] * 0.2126 + g[x] * 0.7152 + b[x] * 0.0722;
                 let k = look.tone[(light.sqrt() * ((TONE - 1) as f32 / TONE_TOP)).min((TONE - 1) as f32) as usize];
-                r *= k; g *= k; b *= k;
-                light *= k;
+                r[x] *= k; g[x] *= k; b[x] *= k;
+                if raw {
+                    // Colour fades out towards white, as on film and in every camera: what is left of it next to a burnt-out spot is a guess.
+                    let light = light * k;
+                    let less = 1.0 - 0.92 * smooth(0.72, 0.97, light);
+                    r[x] = light + (r[x] - light) * less; g[x] = light + (g[x] - light) * less; b[x] = light + (b[x] - light) * less;
+                }
             }
-            if coloured {
-                let [mut l, mut aa, mut bb] = to_lab([r, g, b]);
-                if mix {
+        }
+        if vibrance != 0.0 || saturation != 0.0 || mix || grade {
+            for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) { [*r, *g, *b] = to_lab([*r, *g, *b]) }
+            if mix {
+                for ((l, aa), bb) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) {
                     // Which colour it is, and less of everything the closer it is to grey, which has none.
-                    let sure = smooth(0.012, 0.06, (aa * aa + bb * bb).sqrt());
-                    if sure > 0.0 {
-                        let d = (bb.atan2(aa).to_degrees() + 360.0) as usize % 360;
-                        let (s, c) = (look.turn[d] * sure * MOST_TURN).sin_cos();
-                        let strong = look.strong[d];
-                        let more = (1.0 + strong * sure * if strong > 0.0 { 1.2 } else { 1.0 }).max(0.0);
-                        (aa, bb) = ((aa * c - bb * s) * more, (aa * s + bb * c) * more);
-                        l *= 1.0 + look.bright[d] * sure * 0.28;
-                    }
+                    let sure = smooth(0.012, 0.06, (*aa * *aa + *bb * *bb).sqrt());
+                    if sure <= 0.0 { continue }
+                    let d = (angle(*bb, *aa).to_degrees() + 360.0) as usize % 360;
+                    let (s, c) = (look.turn[d] * sure * MOST_TURN).sin_cos();
+                    let strong = look.strong[d];
+                    let more = (1.0 + strong * sure * if strong > 0.0 { 1.2 } else { 1.0 }).max(0.0);
+                    (*aa, *bb) = ((*aa * c - *bb * s) * more, (*aa * s + *bb * c) * more);
+                    *l *= 1.0 + look.bright[d] * sure * 0.28;
                 }
-                let k = colour_scale(vibrance, saturation, aa, bb, t.skin);
-                aa *= k; bb *= k;
-                if grade {
+            }
+            if vibrance != 0.0 {
+                for (aa, bb) in g.iter_mut().zip(b.iter_mut()) { let k = lively(vibrance, *aa, *bb, t.skin); *aa *= k; *bb *= k }
+            }
+            let k = (1.0 + saturation).max(0.0);
+            for (aa, bb) in g.iter_mut().zip(b.iter_mut()) { *aa *= k; *bb *= k }
+            if grade {
+                for ((l, aa), bb) in r.iter().zip(g.iter_mut()).zip(b.iter_mut()) {
                     // Black and white stay clean, and the three zones always add up to one.
-                    let dark = 1.0 - smooth(0.2, 0.6, l);
-                    let pale = smooth(0.55, 0.95, l);
+                    let dark = 1.0 - smooth(0.2, 0.6, *l);
+                    let pale = smooth(0.55, 0.95, *l);
                     let mid = 1.0 - dark - pale;
-                    let fade = smooth(0.0, 0.25, l) * (1.0 - 0.92 * smooth(0.88, 1.0, l));
-                    aa += (n[27] * dark + n[29] * mid + n[31] * pale) * fade;
-                    bb += (n[28] * dark + n[30] * mid + n[32] * pale) * fade;
+                    let fade = smooth(0.0, 0.25, *l) * (1.0 - 0.92 * smooth(0.88, 1.0, *l));
+                    *aa += (n[27] * dark + n[29] * mid + n[31] * pale) * fade;
+                    *bb += (n[28] * dark + n[30] * mid + n[32] * pale) * fade;
                 }
-                [r, g, b] = from_lab([l, aa, bb]);
-                light = r * 0.2126 + g * 0.7152 + b * 0.0722;
             }
+            for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) { [*r, *g, *b] = from_lab([*r, *g, *b]) }
+        }
+        for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) {
             // Only just too bright: a little darker all over, which can't be seen, where losing colour would be on a strong yellow.
-            let mut top = r.max(g).max(b);
-            if top > 1.0 {
-                let dim = 1.0 / top.min(1.05);
-                r *= dim; g *= dim; b *= dim;
-                light *= dim;
-                top *= dim;
-            }
+            let dim = 1.0 / r.max(*g).max(*b).clamp(1.0, 1.05);
+            let c = [*r * dim, *g * dim, *b * dim];
             // A colour no screen can show loses colour until it fits, and keeps how bright it is.
-            let low = r.min(g).min(b);
-            if top > 1.00001 || low < 0.0 {
-                let y1 = light.clamp(0.0, 1.0);
-                let mut t = 1f32;
-                if low < 0.0 { t = t.min(y1 / (y1 - low).max(1e-9)) }
-                if top > 1.0 { t = t.min((1.0 - y1) / (top - y1).max(1e-9)) }
-                r = y1 + (r - y1) * t; g = y1 + (g - y1) * t; b = y1 + (b - y1) * t;
-            }
-            let mut c = [r, g, b].map(|v| t.encoded[(v.clamp(0.0, 1.0).sqrt() * (STEPS - 1) as f32 + 0.5) as usize] as i32);
+            let (top, low) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+            let light = (c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722).clamp(0.0, 1.0);
+            let under = if low < 0.0 { light / (light - low).max(1e-9) } else { 1.0 };
+            let over = if top > 1.0 { (1.0 - light) / (top - light).max(1e-9) } else { 1.0 };
+            let k = under.min(over);
+            // Kept as its square root, which is what the table goes by.
+            let root = |v: f32| (light + (v - light) * k).clamp(0.0, 1.0).sqrt() * (STEPS - 1) as f32 + 0.5;
+            *r = root(c[0]); *g = root(c[1]); *b = root(c[2]);
+        }
+        // The size of a grain follows the picture, so it looks the same on the screen and in the saved photo.
+        let cell = 0.0014 * width.max(height) as f32;
+        for x in 0..w {
+            let mut c = [r[x], g[x], b[x]].map(|v| t.encoded[(v as usize).min(STEPS - 1)] as i32);
             if curves { c = std::array::from_fn(|i| look.curves[i * 256 + c[i] as usize] as i32) }
             if grain != 0.0 {
                 // Most in the middle tones: black and white stay clean, as on film.
@@ -228,37 +252,27 @@ impl Job<'_> {
 /// clipping. Below middle tones nothing changes; the photo's own white stays white, and brighter stays brighter.
 #[inline]
 fn exposure_scale(peak: f32, gain: f32) -> f32 {
-    if gain <= 1.0 || peak <= KNEE { return 1.0 }
     let m = peak / gain;
-    let f = if m >= 1.0 { 1.0 + (m - 1.0) * gain } else {
-        let zw = (gain - KNEE) / (1.0 - KNEE);
-        let z = (peak - KNEE) / (1.0 - KNEE);
-        KNEE + (1.0 - KNEE) * z * (1.0 + z / (zw * zw)) / (1.0 + z)
-    };
-    f / peak
+    let zw = (gain - KNEE) / (1.0 - KNEE);
+    let z = (peak - KNEE) / (1.0 - KNEE);
+    let f = if m >= 1.0 { 1.0 + (m - 1.0) * gain } else { KNEE + (1.0 - KNEE) * z * (1.0 + z / (zw * zw)) / (1.0 + z) };
+    if gain <= 1.0 || peak <= KNEE { 1.0 } else { f / peak }
 }
 
 /// How many stops Clarity moves a pixel that is `detail` stops from its surroundings, which are `base` stops from middle grey.
 #[inline]
 fn clarity_stops(clarity: f32, detail: f32, base: f32) -> f32 {
-    clarity * 0.85 * detail.clamp(-2.5, 2.5) * (0.35 + 0.65 * (-(base / 3.2) * (base / 3.2)).exp())
+    clarity * 0.85 * detail.clamp(-2.5, 2.5) * (0.35 + 0.65 * power(-(base / 3.2) * (base / 3.2) * LOG2_E))
 }
 
 /// Vibrance lifts pale colours more than strong ones, and skin the least.
 #[inline]
-fn colour_scale(vibrance: f32, saturation: f32, a: f32, b: f32, skin: f32) -> f32 {
-    let mut k = 1.0;
-    if vibrance != 0.0 {
-        let low = 1.0 - ((a * a + b * b).sqrt() / 0.22).min(1.0);
-        let mut less = 1.0;
-        if vibrance > 0.0 && low > 0.0 {
-            let mut off = b.atan2(a) - skin;
-            if off > PI { off -= 2.0 * PI } else if off < -PI { off += 2.0 * PI }
-            less = 1.0 - 0.6 * (-(off / 0.35) * (off / 0.35)).exp();
-        }
-        k = (1.0 + vibrance * low * low * less * 1.2).max(0.0);
-    }
-    k * (1.0 + saturation).max(0.0)
+fn lively(vibrance: f32, a: f32, b: f32, skin: f32) -> f32 {
+    let low = 1.0 - ((a * a + b * b).sqrt() / 0.22).min(1.0);
+    let off = angle(b, a) - skin;
+    let off = if off > PI { off - 2.0 * PI } else if off < -PI { off + 2.0 * PI } else { off };
+    let less = if vibrance > 0.0 { 1.0 - 0.6 * power(-(off / 0.35) * (off / 0.35) * LOG2_E) } else { 1.0 };
+    (1.0 + vibrance * low * low * less * 1.2).max(0.0)
 }
 
 /// How light a colour is, and how far it is from grey in two directions.
@@ -279,13 +293,36 @@ fn from_lab([l, a, b]: [f32; 3]) -> [f32; 3] {
     [4.076_741_7 * l3 - 3.307_711_6 * n3 + 0.230_969_93 * s3, -1.268_438 * l3 + 2.609_757_4 * n3 - 0.341_319_4 * s3, -0.004_196_09 * l3 - 0.703_418_61 * n3 + 1.707_614_7 * s3]
 }
 
-/// Close to the real one within a few millionths, and much faster.
+/// Close to the real one within a few millionths, and much faster: two of Halley's steps from a good first guess.
 #[inline]
 fn cube_root(v: f32) -> f32 {
-    if v <= 0.0 { return 0.0 }
-    let mut y = f32::from_bits(v.to_bits() / 3 + 709_921_077);
-    for _ in 0..3 { y = (2.0 * y + v / (y * y)) / 3.0 }
-    y
+    let v0 = v.max(1e-20);
+    // A third of the exponent; a multiplication, as the processor can't divide several whole numbers at once.
+    let mut y = f32::from_bits((v0.to_bits() as f32 * (1.0 / 3.0)) as u32 + 709_921_077);
+    for _ in 0..2 { let c = y * y * y; y *= (c + 2.0 * v0) / (2.0 * c + v0) }
+    if v <= 0.0 { 0.0 } else { y }
+}
+
+/// 2 to the power of `x`, close within a few millionths of it.
+#[inline]
+fn power(x: f32) -> f32 {
+    let x = x.clamp(-120.0, 120.0);
+    let whole = x.floor();
+    let f = x - whole;
+    let p = 1.0 + f * (0.693_147_2 + f * (0.240_153_6 + f * (0.055_826_3 + f * (0.008_989_3 + f * 0.001_877_6))));
+    p * f32::from_bits(((whole as i32 + 127) as u32) << 23)
+}
+
+/// The angle of (x, y), close within a fiftieth of a degree.
+#[inline]
+fn angle(y: f32, x: f32) -> f32 {
+    let (a, b) = (x.abs(), y.abs());
+    let t = a.min(b) / a.max(b).max(1e-12);
+    let s = t * t;
+    let mut r = ((-0.046_496_475 * s + 0.159_314_22) * s - 0.327_622_76) * s * t + t;
+    if b > a { r = FRAC_PI_2 - r }
+    if x < 0.0 { r = PI - r }
+    if y < 0.0 { -r } else { r }
 }
 
 /// Smooth noise from -1 to 1. The same place always gives the same, so grain on the screen is the grain in the saved photo.
@@ -314,6 +351,13 @@ mod tests {
     #[test]
     fn cube_root_is_close_enough() {
         for i in 1..2000 { let v = i as f32 / 700.0; assert!((v.cbrt() - cube_root(v)).abs() < 2e-5) }
+    }
+
+    #[test]
+    fn quick_maths_is_close_enough() {
+        for i in -2000..2000 { let v = i as f32 / 150.0; assert!((power(v) / v.exp2() - 1.0).abs() < 1e-5, "{v}") }
+        for i in 0..720 { let (y, x) = (i as f32 / 2.0).to_radians().sin_cos(); let off = (angle(y, x) - y.atan2(x)).abs(); assert!(off.min((off - 2.0 * PI).abs()) < 4e-4, "{i}: {off}") }
+        assert_eq!(angle(0.0, 0.0), 0.0);
     }
 
     #[test]
