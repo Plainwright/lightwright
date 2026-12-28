@@ -22,11 +22,13 @@ internal fun luminance(colour: Int): Float =
     LINEAR[colour shr 16 and 255] * 0.2126f + LINEAR[colour shr 8 and 255] * 0.7152f + LINEAR[colour and 255] * 0.0722f
 
 /**
+ * [base] is what shadows and highlights follow, and [middle] what clarity does.
+ *
  * A [Look], worked out into tables once, and then put on any number of pixels. In this order: white balance, exposure, shadows and
  * highlights, contrast with whites and blacks, and last vibrance and saturation in OkLab, where more colour doesn't change how
  * light something looks. Safe to use from several threads at once.
  */
-internal class Develop(look: Look, private val base: Base?) {
+internal class Develop(look: Look, private val base: Base?, private val middle: Base? = null) {
     private val untouched = look.untouched
     private val balance = WhiteBalance.matrix(look.share(Dial.TEMPERATURE), look.share(Dial.TINT))
     private val exposure = look[Dial.EXPOSURE] / 100f
@@ -35,6 +37,9 @@ internal class Develop(look: Look, private val base: Base?) {
     private val tone: FloatArray?
     private val vibrance = look.share(Dial.VIBRANCE)
     private val saturation = look.share(Dial.SATURATION)
+    private val clarity = if (middle == null) 0f else look.share(Dial.CLARITY)
+    private val vignette = look.share(Dial.VIGNETTE)
+    private val grain = look.share(Dial.GRAIN) * 0.13f
 
     init {
         val highlights = look.share(Dial.HIGHLIGHTS)
@@ -57,7 +62,12 @@ internal class Develop(look: Look, private val base: Base?) {
             System.arraycopy(from, at, to, at, width)
             return
         }
-        if (local != null) base!!.row(y, height, width, scratch.of(width))
+        val rows = scratch.of(width)
+        if (local != null) base!!.row(y, height, width, rows, 0)
+        if (clarity != 0f) middle!!.row(y, height, width, rows, 2)
+        val dy = 2 * (y + 0.5f) / height - 1
+        // The size of a grain follows the picture, so it looks the same on the screen and in the saved photo.
+        val cell = 0.0014f * max(width, height)
         val m = balance
         for (x in 0 until width) {
             val colour = from[at + x]
@@ -65,11 +75,18 @@ internal class Develop(look: Look, private val base: Base?) {
             var g = LINEAR[colour shr 8 and 255]
             var b = LINEAR[colour and 255]
             var scale = gain
+            val own = if (local == null && clarity == 0f) 0f else STOPS[(sqrt(r * 0.2126f + g * 0.7152f + b * 0.0722f) * (STEPS - 1)).toInt()]
             if (local != null) {
-                val rows = scratch.rows
-                val own = STOPS[(sqrt(r * 0.2126f + g * 0.7152f + b * 0.0722f) * (STEPS - 1)).toInt()]
                 val around = rows[0][x] * own + rows[1][x] + exposure
                 scale *= local[((around - LOCAL_FROM) / LOCAL_STEP + 0.5f).toInt().coerceIn(0, LOCAL - 1)]
+            }
+            if (clarity != 0f) {
+                val around = rows[2][x] * own + rows[3][x]
+                scale *= 2f.pow(clarityStops(clarity, own - around, around + exposure))
+            }
+            if (vignette != 0f) {
+                val dx = 2 * (x + 0.5f) / width - 1
+                scale *= 2f.pow(vignette * 1.8f * smooth(0.55f, 1.4f, sqrt(dx * dx + dy * dy)))
             }
             if (m != null) {
                 val rr = m[0] * r + m[1] * g + m[2] * b
@@ -128,7 +145,19 @@ internal class Develop(look: Look, private val base: Base?) {
                 g = y1 + (g - y1) * t
                 b = y1 + (b - y1) * t
             }
-            to[at + x] = colour and ALPHA or (encoded(r) shl 16) or (encoded(g) shl 8) or encoded(b)
+            var red = encoded(r)
+            var green = encoded(g)
+            var blue = encoded(b)
+            if (grain != 0f) {
+                // Most in the middle tones: black and white stay clean, as on film.
+                val tone = (red * 54 + green * 183 + blue * 19) / 65280f
+                val speck = noise(x / cell, y / cell) * 0.65f + noise(x / cell * 2.1f + 17, y / cell * 2.1f + 5) * 0.35f
+                val add = (speck * grain * (0.25f + 3 * tone * (1 - tone)) * 255).toInt()
+                red = (red + add).coerceIn(0, 255)
+                green = (green + add).coerceIn(0, 255)
+                blue = (blue + add).coerceIn(0, 255)
+            }
+            to[at + x] = colour and ALPHA or (red shl 16) or (green shl 8) or blue
         }
     }
 
@@ -150,11 +179,10 @@ internal class Develop(look: Look, private val base: Base?) {
 
     /** Room for one row's worth of numbers; each thread needs its own. */
     class Scratch {
-        var rows = arrayOf(FloatArray(0), FloatArray(0))
-            private set
+        private var rows = Array(4) { FloatArray(0) }
 
         fun of(width: Int): Array<FloatArray> {
-            if (rows[0].size < width) rows = arrayOf(FloatArray(width), FloatArray(width))
+            if (rows[0].size < width) rows = Array(4) { FloatArray(width) }
             return rows
         }
     }

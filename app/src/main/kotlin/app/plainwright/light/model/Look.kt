@@ -1,12 +1,13 @@
 package app.plainwright.light.model
 
-/** One slider. Exposure counts in hundredths of a stop; the others go from -100 to 100. */
-enum class Dial(val group: Group, val most: Int = 100) {
+/** One slider. Exposure counts in hundredths of a stop; the others go up to 100, and down to -100 where less makes sense. */
+enum class Dial(val group: Group, val most: Int = 100, val least: Int = -most) {
     EXPOSURE(Group.LIGHT, 400), CONTRAST(Group.LIGHT), HIGHLIGHTS(Group.LIGHT), SHADOWS(Group.LIGHT), WHITES(Group.LIGHT), BLACKS(Group.LIGHT),
     TEMPERATURE(Group.COLOUR), TINT(Group.COLOUR), VIBRANCE(Group.COLOUR), SATURATION(Group.COLOUR),
+    CLARITY(Group.EFFECTS), VIGNETTE(Group.EFFECTS), GRAIN(Group.EFFECTS, least = 0),
 }
 
-enum class Group { LIGHT, COLOUR }
+enum class Group { LIGHT, COLOUR, EFFECTS }
 
 /** Where every slider stands. A photo as it was taken is [Look] with nothing in it. */
 @ConsistentCopyVisibility
@@ -16,7 +17,7 @@ data class Look private constructor(private val values: Map<Dial, Int>) {
     operator fun get(dial: Dial): Int = values[dial] ?: 0
 
     fun with(dial: Dial, value: Int): Look {
-        val v = value.coerceIn(-dial.most, dial.most)
+        val v = value.coerceIn(dial.least, dial.most)
         return Look(if (v == 0) values - dial else values + (dial to v))
     }
 

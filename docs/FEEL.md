@@ -13,6 +13,9 @@ artwork, icons or text was copied from them, and nothing here may be. LightWrigh
 | Exposure in stops with two decimals, everything else from -100 to 100 | Lightroom | Same names, same order, same numbers. **0.0.2** |
 | Name on the left, number on the right, and 0 in the middle of the slider | Lightroom | Same; the track fills from the middle, and tapping the number sets it back. **0.0.2** |
 | Hold a finger on the photo to see the original | Lightroom | Same. **0.0.2** |
+| An Auto button that sets the sliders, which can then be moved | Lightroom | Same. **0.0.3** |
+| Presets in a list, and saving your own | Lightroom | Same, first in the row, each shown on your photo. **0.0.3** |
+| Crop as one of the groups, with shapes and straightening | Lightroom | Same. **0.0.3** |
 | Edits never touch the original | Lightroom | Same: saving always makes a copy. **0.0.2** |
 
 ## What people put up with (leave it out)
@@ -25,4 +28,5 @@ artwork, icons or text was copied from them, and nothing here may be. LightWrigh
 
 - **0.0.1:** the empty first version.
 - **0.0.2:** ten sliders for light and colour, hold to compare, undo and redo, and saving a copy at full size.
-- **Not yet, still to come:** Auto, crop, texture, clarity, vignette and grain, presets, a colour mixer and curves, masks, healing, RAW photos, and editing many photos at once.
+- **0.0.3:** presets, Auto, crop, clarity, vignette and grain.
+- **Not yet, still to come:** a colour mixer and curves, texture, masks, healing, copying a look to another photo, RAW photos, and editing many photos at once.

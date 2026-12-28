@@ -2,6 +2,8 @@
 package app.plainwright.light.image
 
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
@@ -63,6 +65,33 @@ private const val KNEE = 0.5f
 internal fun localStops(highlights: Float, shadows: Float, base: Float): Float {
     val dark = 1 - smooth(-4.8f, 0.3f, base)
     return shadows * 1.7f * dark * sqrt(dark) + highlights * 1.7f * smooth(-1f, 2.8f, base)
+}
+
+/** How many stops Clarity moves a pixel that is [detail] stops from its surroundings, which are [base] stops from middle grey. */
+internal fun clarityStops(clarity: Float, detail: Float, base: Float): Float =
+    clarity * 0.85f * detail.coerceIn(-2.5f, 2.5f) * (0.35f + 0.65f * exp(-(base / 3.2f) * (base / 3.2f)))
+
+/** Smooth noise from -1 to 1. The same place always gives the same, so grain on the screen is the grain in the saved photo. */
+internal fun noise(x: Float, y: Float): Float {
+    val x0 = floor(x)
+    val y0 = floor(y)
+    val fx = x - x0
+    val fy = y - y0
+    val i = x0.toInt()
+    val j = y0.toInt()
+    val u = fx * fx * (3 - 2 * fx)
+    val v = fy * fy * (3 - 2 * fy)
+    val a = speck(i, j) + (speck(i + 1, j) - speck(i, j)) * u
+    val b = speck(i, j + 1) + (speck(i + 1, j + 1) - speck(i, j + 1)) * u
+    return a + (b - a) * v
+}
+
+private fun speck(i: Int, j: Int): Float {
+    var v = i * 0x8da6b343.toInt() xor j * 0xd8163841.toInt() xor 0x5bd1e995
+    v = v xor (v ushr 13)
+    v *= 0x5bd1e995
+    v = v xor (v ushr 15)
+    return (v and 0xffff) / 32768f - 1
 }
 
 /** Stops from middle grey. */

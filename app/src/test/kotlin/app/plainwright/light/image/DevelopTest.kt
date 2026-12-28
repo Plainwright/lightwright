@@ -19,7 +19,7 @@ class DevelopTest {
     private fun one(colour: Int, look: Look): Int = apply(IntArray(64) { colour }, 8, 8, look)[27]
 
     private fun apply(pixels: IntArray, width: Int, height: Int, look: Look): IntArray {
-        val develop = Develop(look, Base.of(pixels, width, height))
+        val develop = Develop(look, Base.of(pixels, width, height), Base.of(pixels, width, height, Base.SOFT_EDGE))
         val out = IntArray(pixels.size)
         val scratch = Develop.Scratch()
         for (y in 0 until height) develop.row(pixels, out, y * width, y, width, height, scratch)
@@ -35,7 +35,7 @@ class DevelopTest {
     /** The smallest step of any slider only just moves a colour: there is no jump away from the photo as it was. */
     @Test fun aSmallStepIsASmallChange() {
         val random = Random(2)
-        for (dial in Dial.entries) for (sign in listOf(-1, 1)) repeat(300) {
+        for (dial in Dial.entries) for (sign in listOf(-1, 1).filter { it >= dial.least }) repeat(300) {
             val c = rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256))
             val out = one(c, look(dial to sign))
             // In linear light: next to two bright channels, a few steps in a nearly black one can't be seen.
@@ -44,7 +44,7 @@ class DevelopTest {
     }
 
     @Test fun greysStayGreyUnderEveryLightSlider() {
-        for (dial in Dial.entries.filter { it != Dial.TEMPERATURE && it != Dial.TINT }) for (v in listOf(-dial.most, dial.most / 2, dial.most)) for (g in 0..255 step 5) {
+        for (dial in Dial.entries.filter { it != Dial.TEMPERATURE && it != Dial.TINT }) for (v in listOf(dial.least, dial.most / 2, dial.most)) for (g in 0..255 step 5) {
             val (r, gg, b) = one(rgb(g, g, g), look(dial to v)).parts()
             assertTrue("$dial $v on $g: $r $gg $b", abs(r - gg) <= 1 && abs(gg - b) <= 1)
         }
@@ -55,7 +55,7 @@ class DevelopTest {
         val random = Random(3)
         val light = Dial.entries.filter { it.group == app.plainwright.light.model.Group.LIGHT && it != Dial.SHADOWS && it != Dial.HIGHLIGHTS }
         repeat(150) {
-            val l = look(*light.map { it to random.nextInt(-it.most, it.most + 1) }.toTypedArray())
+            val l = look(*light.map { it to random.nextInt(it.least, it.most + 1) }.toTypedArray())
             var last = -1
             for (g in 0..255) {
                 val now = one(rgb(g, g, g), l).parts()[1]
@@ -126,9 +126,9 @@ class DevelopTest {
         val w = 40
         val h = 60
         val pixels = IntArray(w * h) { val g = 30 + it / w * 3; rgb(g, (g + random.nextInt(20)).coerceAtMost(255), g / 2) }
-        val l = look(Dial.SHADOWS to 60, Dial.HIGHLIGHTS to -40, Dial.CONTRAST to 30, Dial.VIBRANCE to 40)
+        val l = look(Dial.SHADOWS to 60, Dial.HIGHLIGHTS to -40, Dial.CONTRAST to 30, Dial.VIBRANCE to 40, Dial.CLARITY to 50, Dial.VIGNETTE to -60, Dial.GRAIN to 80)
         val whole = apply(pixels, w, h, l)
-        val develop = Develop(l, Base.of(pixels, w, h))
+        val develop = Develop(l, Base.of(pixels, w, h), Base.of(pixels, w, h, Base.SOFT_EDGE))
         val out = IntArray(w * 10)
         val strip = pixels.copyOfRange(w * 25, w * 35)
         for (y in 0 until 10) develop.row(strip, out, y * w, 25 + y, w, h, Develop.Scratch())
@@ -143,9 +143,47 @@ class DevelopTest {
     @Test fun wildSettingsStayInside() {
         val random = Random(9)
         repeat(3000) {
-            val l = look(*Dial.entries.map { it to random.nextInt(-it.most, it.most + 1) }.toTypedArray())
+            val l = look(*Dial.entries.map { it to random.nextInt(it.least, it.most + 1) }.toTypedArray())
             val c = rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256))
             assertEquals(255, one(c, l) ushr 24)
         }
+    }
+
+    @Test fun aVignetteLeavesTheMiddle() {
+        val w = 101
+        val pixels = IntArray(w * w) { rgb(128, 128, 128) }
+        val out = apply(pixels, w, w, look(Dial.VIGNETTE to -100))
+        assertEquals(128, out[50 * w + 50].parts()[1])
+        assertTrue(out[0].parts()[1] < 80)
+        assertTrue(apply(pixels, w, w, look(Dial.VIGNETTE to 100))[0].parts()[1] > 160)
+    }
+
+    @Test fun grainStirsButKeepsTheTone() {
+        val w = 200
+        val out = apply(IntArray(w * w) { rgb(128, 128, 128) }, w, w, look(Dial.GRAIN to 100)).map { it.parts()[1] }
+        assertEquals(128.0, out.average(), 2.0)
+        assertTrue(out.toSet().size > 15)
+        assertTrue(apply(IntArray(w * w) { rgb(255, 255, 255) }, w, w, look(Dial.GRAIN to 100)).all { it.parts()[1] > 240 })
+    }
+
+    @Test fun clarityPullsNeighboursApart() {
+        val w = 120
+        // Soft stripes: the kind of detail clarity is for.
+        val pixels = IntArray(w * w) { val g = 120 + (12 * kotlin.math.sin(it % w / 2.0)).toInt(); rgb(g, g, g) }
+        fun spread(p: IntArray) = p.map { it.parts()[1] }.let { it.max() - it.min() }
+        assertTrue(spread(apply(pixels, w, w, look(Dial.CLARITY to 100))) > spread(pixels) + 6)
+        assertTrue(spread(apply(pixels, w, w, look(Dial.CLARITY to -100))) < spread(pixels) - 6)
+    }
+
+    @Test fun autoLiftsTheDarkAndLeavesTheGood() {
+        val random = Random(8)
+        fun picture(low: Int, high: Int) = IntArray(40_000) { val g = random.nextInt(low, high); rgb(g, g, g) }
+        val dark = auto(picture(5, 90), Look())
+        assertTrue("$dark", dark[Dial.EXPOSURE] >= 50 && dark[Dial.WHITES] > 20 && dark[Dial.SHADOWS] > 15)
+        val good = auto(picture(0, 256), Look())
+        assertTrue("$good", kotlin.math.abs(good[Dial.EXPOSURE]) <= 40 && good[Dial.WHITES] == 0 && good[Dial.BLACKS] == 0)
+        assertTrue(auto(picture(200, 256), Look())[Dial.EXPOSURE] < 0)
+        assertEquals(20, auto(picture(0, 256), look(Dial.TEMPERATURE to 20))[Dial.TEMPERATURE])
+        assertEquals(Look(), auto(IntArray(0), Look()))
     }
 }

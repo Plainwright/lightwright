@@ -33,6 +33,36 @@
     <string name="tint">Tint</string>
     <string name="vibrance">Vibrance</string>
     <string name="saturation">Saturation</string>
+    <string name="effects">Effects</string>
+    <string name="clarity">Clarity</string>
+    <string name="vignette">Vignette</string>
+    <string name="grain">Grain</string>
+    <string name="auto">Auto</string>
+
+    <string name="presets">Presets</string>
+    <string name="preset_fresh">Fresh</string>
+    <string name="preset_golden">Golden</string>
+    <string name="preset_punch">Punch</string>
+    <string name="preset_soft">Soft</string>
+    <string name="preset_faded">Faded</string>
+    <string name="preset_cold">Cold</string>
+    <string name="preset_evening">Evening</string>
+    <string name="preset_grey">Grey</string>
+    <string name="preset_ink">Ink</string>
+    <string name="save_look">Save this look</string>
+    <string name="save_look_body">It appears first under Presets, for any photo. The crop isn\'t part of it.</string>
+    <string name="forget_look">Remove the look %1$s</string>
+    <string name="name">Name</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="crop">Crop</string>
+    <string name="free">Free</string>
+    <string name="straighten">Straighten</string>
+    <string name="degrees">%1$.1f°</string>
+    <string name="turn">Rotate</string>
+    <string name="flip_across">Flip ↔</string>
+    <string name="flip_down">Flip ↕</string>
 
     <string name="leave_title">Leave without saving?</string>
     <string name="leave_body">Your changes will be lost. The photo itself stays as it is.</string>

@@ -11,34 +11,52 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Rotate90DegreesCw
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
@@ -53,25 +71,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.plainwright.light.R
@@ -79,6 +105,9 @@ import app.plainwright.light.data.Pictures
 import app.plainwright.light.model.Dial
 import app.plainwright.light.model.Group
 import app.plainwright.light.model.Look
+import app.plainwright.light.model.PRESETS
+import app.plainwright.light.model.Saved
+import app.plainwright.light.model.Shape
 import app.plainwright.light.model.shown
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -145,15 +174,31 @@ private fun Home(opening: Boolean, bar: SnackbarHostState, onOpen: () -> Unit, o
     }
 }
 
+private class Ratio(val name: Int?, val text: String, val value: Float?)
+
+private val RATIOS = listOf(
+    Ratio(R.string.free, "", null), Ratio(R.string.original, "", Shape.ORIGINAL), Ratio(null, "1:1", 1f),
+    Ratio(null, "4:5", 4 / 5f), Ratio(null, "9:16", 9 / 16f), Ratio(null, "16:9", 16 / 9f), Ratio(null, "3:4", 3 / 4f), Ratio(null, "4:3", 4 / 3f),
+    Ratio(null, "2:3", 2 / 3f), Ratio(null, "3:2", 3 / 2f), Ratio(null, "5:4", 5 / 4f),
+)
+
+/** What is below the photo. */
+private enum class Part(val title: Int, val group: Group? = null) {
+    PRESETS(R.string.presets), LIGHT(R.string.light, Group.LIGHT), COLOUR(R.string.colour, Group.COLOUR), EFFECTS(R.string.effects, Group.EFFECTS), CROP(R.string.crop),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHostState) {
     val photo = state.photo ?: return
     val picture by model.picture.collectAsStateWithLifecycle()
     var leaving by rememberSaveable { mutableStateOf(false) }
-    var group by rememberSaveable { mutableStateOf(Group.LIGHT) }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    var part by rememberSaveable { mutableStateOf(Part.LIGHT) }
     var original by remember(photo) { mutableStateOf(false) }
-    val before = remember(photo) { photo.preview.asImageBitmap() }
+    // The tilt under the finger; NaN when its slider is at rest.
+    var tilting by remember(photo) { mutableFloatStateOf(Float.NaN) }
+    LaunchedEffect(part) { model.crop(part == Part.CROP) }
     val leave = { if (state.unsaved) leaving = true else model.close() }
     BackHandler(onBack = leave)
     val type = Pictures.type(photo.preview)
@@ -164,8 +209,8 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
                 title = {},
                 navigationIcon = { IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
-                    IconButton(onClick = model::undo, enabled = state.looks.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
-                    IconButton(onClick = model::redo, enabled = state.looks.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo)) }
+                    IconButton(onClick = model::undo, enabled = state.edits.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
+                    IconButton(onClick = model::redo, enabled = state.edits.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo)) }
                     IconButton(onClick = { model.share() }, enabled = !state.working) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
                     Button(
                         onClick = { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) model.save() else place.launch(Pictures.copyName(photo.name, type)) },
@@ -177,34 +222,42 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
         snackbarHost = { SnackbarHost(bar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth().background(Color(0xFF11100D)).pointerInput(photo) {
-                    detectTapGestures(onPress = { original = true; tryAwaitRelease(); original = false })
-                },
-                contentAlignment = Alignment.Center,
-            ) {
-                val image = if (original) before else picture?.image ?: before
-                // The same bitmaps are drawn into again and again; the key makes this one count as new.
-                key(picture?.turn, original) {
-                    Image(image, stringResource(R.string.photo_is, photo.name), Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
+            val shape = if (tilting.isNaN()) state.shape else state.shape.copy(tilt = tilting)
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF11100D)), contentAlignment = Alignment.Center) {
+                val spoken = stringResource(R.string.photo_is, photo.name)
+                val shown = picture
+                if (part == Part.CROP) {
+                    // Until the whole photo is drawn with its look, the photo as it was.
+                    val whole = shown?.takeIf { it.shape == Shape() }
+                    key(whole?.turn) { CropView(photo, whole?.now ?: photo.preview, shape, spoken, onChange = { model.change(it) }) }
+                } else {
+                    val image = if (original) shown?.original else shown?.now
+                    // The same bitmaps are drawn into again and again; the key makes this one count as new.
+                    if (image != null) key(shown?.turn, original) {
+                        Image(
+                            image.asImageBitmap(), spoken, contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().pointerInput(photo) { detectTapGestures(onPress = { original = true; tryAwaitRelease(); original = false }) }.padding(8.dp),
+                        )
+                    }
+                    Label(stringResource(if (original) R.string.original else R.string.hold_for_original))
                 }
-                Text(
-                    stringResource(if (original) R.string.original else R.string.hold_for_original),
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).background(Color.Black.copy(alpha = 0.45f), MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
-                    color = Color.White, style = MaterialTheme.typography.labelSmall,
-                )
                 if (state.working || state.opening) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PrimaryTabRow(selectedTabIndex = group.ordinal, modifier = Modifier.weight(1f)) {
-                    Tab(group == Group.LIGHT, onClick = { group = Group.LIGHT }, text = { Text(stringResource(R.string.light)) })
-                    Tab(group == Group.COLOUR, onClick = { group = Group.COLOUR }, text = { Text(stringResource(R.string.colour)) })
-                }
-                TextButton(onClick = { model.change(Look()) }, enabled = !state.looks.now.untouched) { Text(stringResource(R.string.reset)) }
+            PrimaryScrollableTabRow(selectedTabIndex = part.ordinal, edgePadding = 4.dp) {
+                Part.entries.forEach { Tab(part == it, onClick = { part = it }, text = { Text(stringResource(it.title)) }) }
             }
-            Column(Modifier.fillMaxWidth().height(252.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Dial.entries.filter { it.group == group }.forEach { dial ->
-                    DialRow(dial, state.look[dial], onMove = { model.live(state.look.with(dial, it)) }, onDone = { model.change(model.state.value.look) }, onReset = { model.change(state.look.with(dial, 0)) })
+            Box(Modifier.fillMaxWidth().height(256.dp)) {
+                val group = part.group
+                when {
+                    group != null -> Dials(group, state, model)
+                    part == Part.PRESETS -> Presets(state, model, onKeep = { naming = true })
+                    else -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Ratios(state.shape) { model.change(state.shape.held(it, photo.width, photo.height)) }
+                        Rotate(shape, onTilt = { tilting = it }, onTilted = {
+                            if (!tilting.isNaN()) model.change(state.shape.copy(tilt = tilting))
+                            tilting = Float.NaN
+                        }, onChange = { model.change(it) })
+                    }
                 }
             }
         }
@@ -216,14 +269,83 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
         confirmButton = { TextButton(onClick = { leaving = false; model.close() }) { Text(stringResource(R.string.leave)) } },
         dismissButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.keep_editing)) } },
     )
+    if (naming) {
+        var name by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text(stringResource(R.string.save_look)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.save_look_body), Modifier.padding(bottom = 12.dp))
+                    OutlinedTextField(name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text(stringResource(R.string.name)) }, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                }
+            },
+            confirmButton = { TextButton(onClick = { naming = false; model.keep(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 }
 
-/** One slider: its name, the track that fills from the middle, and its number, which sets it back to 0 when tapped. */
+@Composable
+private fun BoxScope.Label(text: String) = Text(
+    text, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).background(Color.Black.copy(alpha = 0.45f), MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
+    color = Color.White, style = MaterialTheme.typography.labelSmall,
+)
+
+/** The sliders of one group, with Auto over the ones for light. */
+@Composable
+private fun Dials(group: Group, state: EditorState, model: EditorViewModel) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (group == Group.LIGHT) OutlinedButton(onClick = model::auto) {
+                Icon(Icons.Default.AutoFixHigh, null, Modifier.padding(end = 8.dp).size(18.dp))
+                Text(stringResource(R.string.auto))
+            } else Box(Modifier)
+            val own = Dial.entries.filter { it.group == group }
+            TextButton(onClick = { model.change(own.fold(state.look) { look, dial -> look.with(dial, 0) }) }, enabled = own.any { state.look[it] != 0 }) { Text(stringResource(R.string.reset)) }
+        }
+        Dial.entries.filter { it.group == group }.forEach { dial ->
+            DialRow(dial, state.look[dial], onMove = { model.live(state.look.with(dial, it)) }, onDone = { model.change(model.state.value.look) }, onReset = { model.change(state.look.with(dial, 0)) })
+        }
+    }
+}
+
+/** The photo in every look, small: the ones someone saved first, then the app's own. */
+@Composable
+private fun Presets(state: EditorState, model: EditorViewModel, onKeep: () -> Unit) {
+    val kept by model.kept.collectAsStateWithLifecycle()
+    val looks = remember(kept) { listOf(Look()) + kept.map(Saved::look) + PRESETS.map { it.second } }
+    val samples by remember(looks) { model.samples(looks) }.collectAsStateWithLifecycle(emptyMap())
+    Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Sample(stringResource(R.string.original), samples[Look()], state.look.untouched, onForget = null) { model.change(Look()) } }
+            items(kept, key = Saved::name) { s -> Sample(s.name, samples[s.look], state.look == s.look, onForget = { model.forget(s) }) { model.change(s.look) } }
+            items(PRESETS, key = { it.first }) { (name, look) -> Sample(stringResource(name), samples[look], state.look == look, onForget = null) { model.change(look) } }
+        }
+        TextButton(onClick = onKeep, enabled = !state.look.untouched, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.save_look)) }
+    }
+}
+
+@Composable
+private fun Sample(name: String, picture: ImageBitmap?, on: Boolean, onForget: (() -> Unit)?, onClick: () -> Unit) {
+    Column(Modifier.width(96.dp).clip(MaterialTheme.shapes.small).clickable(onClick = onClick).semantics { selected = on }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(96.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).border(if (on) 3.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small)) {
+            if (picture != null) Image(picture, null, Modifier.fillMaxSize().padding(if (on) 3.dp else 0.dp), contentScale = ContentScale.Crop)
+            if (onForget != null) IconButton(onClick = onForget, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
+                Icon(Icons.Default.Close, stringResource(R.string.forget_look, name), Modifier.size(20.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(3.dp), tint = Color.White)
+            }
+        }
+        Text(name, Modifier.padding(vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** One slider: its name, the track that fills from 0, and its number, which sets it back to 0 when tapped. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DialRow(dial: Dial, value: Int, onMove: (Int) -> Unit, onDone: () -> Unit, onReset: () -> Unit) {
     val name = stringResource(NAMES.getValue(dial))
     val most = dial.most.toFloat()
+    val least = dial.least.toFloat()
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.width(104.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         val on = MaterialTheme.colorScheme.primary
@@ -232,14 +354,14 @@ private fun DialRow(dial: Dial, value: Int, onMove: (Int) -> Unit, onDone: () ->
             value = value.toFloat(),
             // The last few steps before the middle count as the middle, so 0 is easy to find again.
             onValueChange = { onMove(if (abs(it) < most * 0.02f) 0 else it.roundToInt()) },
-            onValueChangeFinished = onDone, valueRange = -most..most,
+            onValueChangeFinished = onDone, valueRange = least..most,
             modifier = Modifier.weight(1f).semantics { contentDescription = name },
             track = {
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {
                     val y = size.height / 2
-                    val middle = size.width / 2
+                    val zero = size.width * (0 - least) / (most - least)
                     drawLine(off, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
-                    drawLine(on, Offset(middle, y), Offset(middle + middle * value / most, y), size.height)
+                    drawLine(on, Offset(zero, y), Offset(size.width * (value - least) / (most - least), y), size.height)
                 }
             },
         )
@@ -254,4 +376,43 @@ private val NAMES = mapOf(
     Dial.EXPOSURE to R.string.exposure, Dial.CONTRAST to R.string.contrast, Dial.HIGHLIGHTS to R.string.highlights,
     Dial.SHADOWS to R.string.shadows, Dial.WHITES to R.string.whites, Dial.BLACKS to R.string.blacks,
     Dial.TEMPERATURE to R.string.temperature, Dial.TINT to R.string.tint, Dial.VIBRANCE to R.string.vibrance, Dial.SATURATION to R.string.saturation,
+    Dial.CLARITY to R.string.clarity, Dial.VIGNETTE to R.string.vignette, Dial.GRAIN to R.string.grain,
 )
+
+@Composable
+private fun Ratios(shape: Shape, onPick: (Float?) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RATIOS.forEach { r ->
+            val on = shape.ratio.let { if (it == null || r.value == null) it == r.value else abs(it - r.value) < 1e-3f }
+            FilterChip(selected = on, onClick = { onPick(r.value) }, label = { Text(r.name?.let { stringResource(it) } ?: r.text) })
+        }
+    }
+}
+
+@Composable
+private fun Rotate(shape: Shape, onTilt: (Float) -> Unit, onTilted: () -> Unit, onChange: (Shape) -> Unit) {
+    Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val name = stringResource(R.string.straighten)
+            Slider(
+                // Sticks to level, and moves by tenths of a degree.
+                value = shape.tilt, onValueChange = { onTilt(if (abs(it) < 0.4f) 0f else (it * 10).roundToInt() / 10f) }, onValueChangeFinished = onTilted,
+                valueRange = -Shape.MAX_TILT..Shape.MAX_TILT, modifier = Modifier.weight(1f).semantics { contentDescription = name },
+            )
+            TextButton(onClick = { onChange(shape.copy(tilt = 0f)) }, enabled = shape.tilt != 0f, modifier = Modifier.widthIn(min = 76.dp)) {
+                Text(stringResource(R.string.degrees, shape.tilt))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Tool(Icons.Default.Rotate90DegreesCw, stringResource(R.string.turn)) { onChange(shape.turned()) }
+            Tool(Icons.Default.Flip, stringResource(R.string.flip_across)) { onChange(shape.flippedAcross()) }
+            Tool(Icons.Default.Flip, stringResource(R.string.flip_down), turned = true) { onChange(shape.flippedDown()) }
+        }
+    }
+}
+
+@Composable
+private fun Tool(icon: ImageVector, text: String, turned: Boolean = false, onClick: () -> Unit) = TextButton(onClick = onClick) {
+    Icon(icon, null, Modifier.padding(end = 6.dp).rotate(if (turned) 90f else 0f))
+    Text(text)
+}
