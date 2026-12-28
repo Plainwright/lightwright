@@ -30,7 +30,9 @@ internal fun auto(pixels: IntArray, look: Look): Look {
         return 255
     }
     fun part(tones: IntRange) = tones.sumOf { counts[it] }.toFloat() / n
-    val exposure = ((-0.9 - stops / n) * 0.5).coerceIn(-0.8, 1.3)
+    val wanted = ((-0.6 - stops / n) * 0.5).coerceIn(-0.8, 1.3)
+    // Only a picture with much that is nearly white is made darker; one that is merely light is left as it is.
+    val exposure = if (wanted < 0) wanted * min(1f, part(225..255) * 4) else wanted
     val white = at(0.995f)
     val black = at(0.005f)
     return look

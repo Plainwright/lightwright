@@ -6,11 +6,13 @@ Versions follow major.minor.patch.
 ## [0.0.4] - 2026-12-28
 
 ### Fixed
+- Auto made some photos darker that were only light in places. It now does so only when much of a photo is nearly white.
 - Auto brought colour back into a grey photo. It now leaves saturation alone, and vibrance too when it was set.
 - With the phone on its side, the photo was squeezed into a strip. The sliders now stand next to it.
 - A photo shared to LightWright while cropping another one showed without its look.
 
 ### Changed
+- Tabs and numbers are easier to read, and the slider for straightening fills from the middle.
 - Deleting a preset of your own asks first, and saving one under a name you already have says that it replaces the old one.
 - Screen readers say the number a slider stands at.
 

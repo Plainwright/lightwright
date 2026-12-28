@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Rotate90DegreesCw
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -252,7 +253,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, bar: SnackbarHost
             },
             tools = { wide ->
                 PrimaryScrollableTabRow(selectedTabIndex = part.ordinal, edgePadding = 4.dp) {
-                    Part.entries.forEach { Tab(part == it, onClick = { part = it }, text = { Text(stringResource(it.title)) }) }
+                    Part.entries.forEach { Tab(part == it, onClick = { part = it }, selectedContentColor = MaterialTheme.colorScheme.onSurface, unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), text = { Text(stringResource(it.title)) }) }
                 }
                 Box(Modifier.fillMaxWidth().then(if (wide) Modifier.weight(1f) else Modifier.height(256.dp))) {
                     val group = part.group
@@ -372,6 +373,19 @@ private fun Sample(name: String, picture: ImageBitmap?, on: Boolean, onForget: (
     }
 }
 
+/** A track that fills from 0, wherever that lies on it. */
+@Composable
+private fun Track(value: Float, least: Float, most: Float) {
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
+    Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+        val y = size.height / 2
+        val at = { v: Float -> size.width * (v - least) / (most - least) }
+        drawLine(off, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
+        drawLine(on, Offset(at(0f), y), Offset(at(value), y), size.height)
+    }
+}
+
 /** One slider: its name, the track that fills from 0, and its number, which sets it back to 0 when tapped. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -381,25 +395,17 @@ private fun DialRow(dial: Dial, value: Int, onMove: (Int) -> Unit, onDone: () ->
     val least = dial.least.toFloat()
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.width(104.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-        val on = MaterialTheme.colorScheme.primary
-        val off = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
         Slider(
             value = value.toFloat(),
             // The last few steps before the middle count as the middle, so 0 is easy to find again.
             onValueChange = { onMove(if (abs(it) < most * 0.02f) 0 else it.roundToInt()) },
             onValueChangeFinished = onDone, valueRange = least..most,
             modifier = Modifier.weight(1f).semantics { contentDescription = name; stateDescription = shown(dial, value) },
-            track = {
-                Canvas(Modifier.fillMaxWidth().height(4.dp)) {
-                    val y = size.height / 2
-                    val zero = size.width * (0 - least) / (most - least)
-                    drawLine(off, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
-                    drawLine(on, Offset(zero, y), Offset(size.width * (value - least) / (most - least), y), size.height)
-                }
-            },
+            track = { Track(value.toFloat(), least, most) },
         )
         val spoken = stringResource(R.string.set_back, name)
-        TextButton(onClick = onReset, enabled = value != 0, modifier = Modifier.width(72.dp).semantics { if (value != 0) contentDescription = spoken }) {
+        // Brown on black is hard to read as small as this.
+        TextButton(onClick = onReset, enabled = value != 0, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), modifier = Modifier.width(72.dp).semantics { if (value != 0) contentDescription = spoken }) {
             Text(shown(dial, value), maxLines = 1, textAlign = TextAlign.End)
         }
     }
@@ -422,6 +428,7 @@ private fun Ratios(shape: Shape, onPick: (Float?) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Rotate(shape: Shape, onTilt: (Float) -> Unit, onTilted: () -> Unit, onChange: (Shape) -> Unit) {
     Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -431,6 +438,7 @@ private fun Rotate(shape: Shape, onTilt: (Float) -> Unit, onTilted: () -> Unit, 
                 // Sticks to level, and moves by tenths of a degree.
                 value = shape.tilt, onValueChange = { onTilt(if (abs(it) < 0.4f) 0f else (it * 10).roundToInt() / 10f) }, onValueChangeFinished = onTilted,
                 valueRange = -Shape.MAX_TILT..Shape.MAX_TILT, modifier = Modifier.weight(1f).semantics { contentDescription = name },
+                track = { Track(shape.tilt, -Shape.MAX_TILT, Shape.MAX_TILT) },
             )
             TextButton(onClick = { onChange(shape.copy(tilt = 0f)) }, enabled = shape.tilt != 0f, modifier = Modifier.widthIn(min = 76.dp)) {
                 Text(stringResource(R.string.degrees, shape.tilt))
