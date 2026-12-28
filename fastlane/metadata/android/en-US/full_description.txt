@@ -1,0 +1,14 @@
+LightWright is for getting light and colour right. The tools other apps keep for subscribers are free here.
+
+• Exposure, contrast, highlights, shadows, whites and blacks, and Auto
+• Masks: a gradient, a circle or a brush, each with sliders of its own
+• Curves, for everything and for red, green and blue
+• A mixer for eight colours
+• Temperature, tint, vibrance and saturation; clarity, vignette and grain
+• Presets, and looks of your own; copy a look to another photo, or use it on up to 50
+• Crop, straighten, turn and flip
+• Your work: every photo you edited, ready to go on with
+
+No account, no ads and no internet access. The photo you open is never changed; you save copies.
+
+LightWright is free software under the GPL-3.0, part of Plainwright: everyday apps with no ads, no paywalls and no account.

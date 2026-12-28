@@ -21,11 +21,10 @@ val PRESETS: List<Pair<Int, Look>> = listOf(
 data class Saved(val name: String, val look: Look)
 
 /** One line per look: its sliders and then its name, which may hold anything but a new line. */
-fun write(saved: List<Saved>): String = saved.joinToString("\n") { s -> s.look.pack().joinToString(",") + " " + s.name.replace('\n', ' ') }
+fun write(saved: List<Saved>): String = saved.joinToString("\n") { s -> s.look.write() + " " + s.name.replace('\n', ' ') }
 
 /** Leaves out lines it can't read. Sliders added in later versions count as 0. */
 fun readSaved(text: String): List<Saved> = text.lines().mapNotNull { line ->
     val name = line.substringAfter(' ', "").ifBlank { return@mapNotNull null }
-    val values = line.substringBefore(' ').split(',').map { it.toIntOrNull() ?: return@mapNotNull null }
-    Saved(name, Look.unpack(values.toIntArray()))
+    Look.read(line.substringBefore(' '))?.let { Saved(name, it) }
 }

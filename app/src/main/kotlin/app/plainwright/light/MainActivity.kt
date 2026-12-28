@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,12 +16,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.IntentCompat
 import app.plainwright.common.about.AboutPlainwrightScreen
+import app.plainwright.common.theme.PlainwrightColors
 import app.plainwright.common.theme.PlainwrightTheme
 import app.plainwright.light.ui.EditorViewModel
 import app.plainwright.light.ui.LightScreen
 
 /** LightWright's colour: brown, with white text on top of it. */
 val LightBrown = Color(0xFF92603A)
+
+/** A lighter one for dark mode, where the other is hard to read as text. */
+val LightBrownInTheDark = Color(0xFFCB9A70)
 
 class MainActivity : ComponentActivity() {
     private val model: EditorViewModel by viewModels()
@@ -30,7 +35,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) take(intent)
         setContent {
-            PlainwrightTheme(accent = LightBrown, onAccent = Color.White) {
+            PlainwrightTheme(accent = if (isSystemInDarkTheme()) LightBrownInTheDark else LightBrown, onAccent = if (isSystemInDarkTheme()) PlainwrightColors.Ink else Color.White) {
                 var showAbout by rememberSaveable { mutableStateOf(false) }
                 if (showAbout) {
                     BackHandler { showAbout = false }
@@ -61,6 +66,6 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         // Only what another app hands over: a file path could point into this app's own folder.
-        if (uri?.scheme == "content") model.open(uri)
+        if (uri?.scheme == "content") model.open(uri, outside = true)
     }
 }

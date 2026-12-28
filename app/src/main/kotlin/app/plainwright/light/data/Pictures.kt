@@ -28,13 +28,13 @@ object Pictures {
     private const val QUALITY = 95
 
     /** Opens [uri] with its longer side at most [side] on the screen. Throws an [IOException] when it isn't a picture this phone can read. */
-    fun open(context: Context, uri: Uri, side: Int): Opened {
+    fun open(context: Context, uri: Uri, side: Int, name: String = name(context.contentResolver, uri)): Opened {
         var full = Size(1, 1)
         val preview = decode(context.contentResolver, uri) { decoder, size ->
             full = size
             shrink(decoder, size, side)
         }
-        return Opened(uri, name(context.contentResolver, uri), full.width, full.height, preview)
+        return Opened(uri, name, full.width, full.height, preview)
     }
 
     /** The whole photo, at its full size, or with its longer side at most [side]. */
@@ -60,7 +60,7 @@ object Pictures {
         throw IOException(e)
     }
 
-    private fun name(resolver: ContentResolver, uri: Uri): String {
+    fun name(resolver: ContentResolver, uri: Uri): String {
         val shown = runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull()

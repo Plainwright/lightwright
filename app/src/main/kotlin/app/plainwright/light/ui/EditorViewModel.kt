@@ -6,32 +6,43 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
 import androidx.core.graphics.scale
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.plainwright.light.R
 import app.plainwright.light.data.Opened
 import app.plainwright.light.data.Pictures
+import app.plainwright.light.data.Work
+import app.plainwright.light.data.Works
 import app.plainwright.light.image.Bases
 import app.plainwright.light.image.Screen
 import app.plainwright.light.image.auto
 import app.plainwright.light.image.cut
+import app.plainwright.light.image.pixels
 import app.plainwright.light.image.render
-import app.plainwright.light.model.Box
 import app.plainwright.light.model.Edit
 import app.plainwright.light.model.History
 import app.plainwright.light.model.Look
+import app.plainwright.light.model.MOST_MASKS
+import app.plainwright.light.model.Mask
+import app.plainwright.light.model.Pick
 import app.plainwright.light.model.Saved
 import app.plainwright.light.model.Shape
+import app.plainwright.light.model.Spot
+import app.plainwright.light.model.readEdit
 import app.plainwright.light.model.readSaved
 import app.plainwright.light.model.sized
+import app.plainwright.light.model.way
 import app.plainwright.light.model.write
+import app.plainwright.light.model.writeEdit
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -49,23 +60,32 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** What is on the screen. [saved] is the edit that was last saved, so leaving asks only when something would be lost. */
+/** What is on the screen. */
 data class EditorState(
     val photo: Opened? = null,
     val edits: History<Edit> = History(Edit()),
-    /** The look while a slider is held; null when none is. */
-    val live: Look? = null,
-    val saved: Edit = Edit(),
+    /** The edit while a slider is held or a mask is dragged; null when none is. */
+    val live: Edit? = null,
+    /** The mask whose sliders are out. */
+    val picked: Int? = null,
+    /** Whether a finger is changing where the picked mask lies. */
+    val placing: Boolean = false,
     /** Whether the crop box is out: then the whole photo is on the screen. */
     val cropping: Boolean = false,
     val opening: Boolean = false,
     val working: Boolean = false,
 ) {
-    val look: Look get() = live ?: edits.now.look
+    val look: Look get() = (live ?: edits.now).look
+    val masks: List<Mask> get() = (live ?: edits.now).masks
+    val mask: Mask? get() = masks.firstOrNull { it.id == picked }
+
+    /** The mask to mark in red: the picked one while it is being placed, or as long as it does nothing that would show where it is. */
+    val marked: Mask? get() = mask?.takeIf { !cropping && (placing || it.look.untouched) }
     val shape: Shape get() = edits.now.shape
-    val unsaved: Boolean get() = photo != null && edits.now != saved && !edits.now.untouched
 }
 
 /**
@@ -74,9 +94,18 @@ data class EditorState(
  */
 class Picture(val now: Bitmap, val original: Bitmap, val small: Bitmap, val shape: Shape, val turn: Int)
 
+/** Everything the picture on the screen depends on. */
+private data class Drawn(val look: Look, val shape: Shape, val masks: List<Mask>, val marked: Mask?)
+
+/** Many photos getting the same look: how many are done, of how many. */
+data class Batch(val done: Int, val of: Int)
+
 sealed interface Event {
     data class Message(val text: Int, val picture: Uri? = null) : Event
     data class Share(val intent: Intent) : Event
+
+    /** A batch ended: so many of so many were saved. */
+    data class Count(val saved: Int, val of: Int) : Event
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -85,6 +114,15 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     val state: StateFlow<EditorState> = flow
     private val channel = Channel<Event>(Channel.BUFFERED)
     val events = channel.receiveAsFlow()
+    private val works = Works(app)
+    private val shelved = MutableStateFlow<List<Work>?>(null)
+
+    /** Everything someone worked on; null until it was read. */
+    val shelf: StateFlow<List<Work>?> = shelved
+    private val writing = Mutex()
+
+    /** What was written of each work last. */
+    private val written = ConcurrentHashMap<String, String>()
     private var opening: Job? = null
     private var drawing: Job? = null
     private var screen: Screen? = null
@@ -98,30 +136,75 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     val kept: StateFlow<List<Saved>> = savedLooks
     val picture: StateFlow<Picture?> = pictures
 
-    private val copiedLook = MutableStateFlow(prefs.getString(COPIED, null)?.split(',')?.mapNotNull(String::toIntOrNull)?.let { Look.unpack(it.toIntArray()) })
+    private val copiedLook = MutableStateFlow(prefs.getString(COPIED, null)?.let(Look::read))
 
     /** The look that was copied last; null when none was. */
     val copied: StateFlow<Look?> = copiedLook
 
     init {
-        // Android may have closed the app in the background; the photo and the edit come back.
-        handle.get<String>(PHOTO)?.let { open(it.toUri(), remembered()) }
+        viewModelScope.launch {
+            val last = handle.get<String>(WORK)
+            withContext(Dispatchers.IO) { works.tidy(last) }
+            refresh()
+            // Android may have closed the app in the background; what was open comes back.
+            if (last != null) withContext(Dispatchers.IO) { works.read(last) }?.let(::reopen)
+        }
     }
 
-    fun open(uri: Uri, edit: Edit? = null) {
+    private suspend fun refresh() {
+        shelved.value = withContext(Dispatchers.IO) { works.all() }
+    }
+
+    /** Whether another app handed the photo over; then leaving it leads back there. */
+    val outside: Boolean get() = handle[OUTSIDE] ?: false
+
+    /** Starts on a new photo: it is copied in, so that it stays with the work. */
+    fun open(uri: Uri, outside: Boolean = false) = begin(outside) {
+        val name = Pictures.name(app.contentResolver, uri)
+        Triple(works.keep(listOf(uri)), name, Edit())
+    }
+
+    /** Goes on where someone stopped. */
+    fun reopen(work: Work) = begin(outside = false) { Triple(work.id, work.name, readEdit(work.text)) }
+
+    private fun begin(outside: Boolean, find: () -> Triple<String, String, Edit>) {
         opening?.cancel()
         opening = viewModelScope.launch {
+            put()
+            handle[OUTSIDE] = outside
             flow.update { it.copy(opening = true) }
-            val photo = attempt { Pictures.open(app, uri, PREVIEW) }
-            if (photo == null) {
+            val found = attempt { find().let { (id, name, edit) -> Triple(id, Pictures.open(app, Uri.fromFile(works.photo(id)), PREVIEW, name), edit) } }
+            if (found == null) {
                 flow.update { it.copy(opening = false) }
                 channel.send(Event.Message(R.string.cant_open))
             } else {
-                handle[PHOTO] = uri.toString()
-                flow.value = EditorState(photo, History(edit ?: Edit()))
-                remember()
+                val (id, photo, edit) = found
+                handle[WORK] = id
+                flow.value = EditorState(photo, History(edit))
                 draw(photo)
             }
+        }
+    }
+
+    /** Keeps the work as it is now, after every change and before it is closed. Only what someone changed counts as work. */
+    private suspend fun put() {
+        val id = handle.get<String>(WORK) ?: return
+        val now = flow.value
+        val photo = now.photo ?: return
+        writing.withLock {
+            val text = writeEdit(now.edits.now)
+            if (text == written[id] || now.edits.now.untouched && written[id] == null && works.read(id) == null) return
+            val done = attempt { works.write(id, photo.name, text, small(photo, now.edits.now)) }
+            if (done != null) written[id] = text else channel.send(Event.Message(R.string.cant_keep))
+        }
+    }
+
+    suspend fun small(work: Work): Bitmap? = withContext(Dispatchers.IO) { runCatching { works.small(work.id) }.getOrNull() }
+
+    fun delete(work: Work) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { works.delete(work.id) }
+            refresh()
         }
     }
 
@@ -136,7 +219,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
             var small = photo.preview
             var bitmaps = emptyList<Bitmap>()
             var next = 0
-            flow.map { it.look to if (it.cropping) Shape() else it.shape }.distinctUntilChanged().conflate().collect { (look, shape) ->
+            flow.map { Drawn(it.look, if (it.cropping) Shape() else it.shape, it.masks, it.marked) }.distinctUntilChanged().conflate().collect { (look, shape, masks, marked) ->
                 val on = ready.takeIf { made == shape } ?: run {
                     original = cut(photo.preview, shape)
                     val k = min(1f, SMALL.toFloat() / min(original.width, original.height))
@@ -144,28 +227,74 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
                     // Three, so that the one on the screen is never the one being drawn into.
                     bitmaps = List(3) { Bitmap.createBitmap(original.width, original.height, Bitmap.Config.ARGB_8888, photo.preview.hasAlpha()) }
                     made = shape
-                    Screen(original).also { ready = it; screen = it }
+                    Screen(original, shape.way(photo.preview.width, photo.preview.height)).also { ready = it; screen = it }
                 }
                 val to = bitmaps[next++ % bitmaps.size]
-                on.draw(look, to)
+                on.draw(look, masks, marked, to)
                 pictures.value = Picture(to, original, small, shape, next)
             }
         }
     }
 
+    /** Puts the work away. Nothing is lost: it is on the home page. */
     fun close() {
         opening?.cancel()
-        drawing?.cancel()
-        screen = null
-        pictures.value = null
-        handle.remove<String>(PHOTO)
-        handle.remove<IntArray>(LOOK)
-        handle.remove<FloatArray>(SHAPE)
-        flow.value = EditorState()
+        viewModelScope.launch {
+            put()
+            drawing?.cancel()
+            screen = null
+            pictures.value = null
+            handle.remove<String>(WORK)
+            flow.value = EditorState()
+            withContext(Dispatchers.IO) { works.tidy(null) }
+            refresh()
+        }
+    }
+
+    /** The finished picture, small, for the home page. */
+    private suspend fun small(photo: Opened, edit: Edit): Bitmap {
+        val whole = cut(photo.preview, edit.shape)
+        val (wide, high) = sized(whole.width, whole.height, HOME)
+        val out = whole.scale(wide, high).copy(Bitmap.Config.ARGB_8888, true)
+        // The way back to the photo, as if all of it were as small as this.
+        val by = wide.toFloat() / whole.width
+        render(out, edit.look, Bases.of(out), edit.masks, edit.shape.way(photo.preview.width, photo.preview.height).scaled(1 / by))
+        return out
     }
 
     /** A slider being moved. */
-    fun live(look: Look) = flow.update { it.copy(live = look) }
+    fun live(look: Look) = flow.update { it.copy(live = it.edits.now.copy(look = look)) }
+
+    /** A mask being placed or painted, or one of its sliders being moved. */
+    fun live(mask: Mask, placing: Boolean) = flow.update { it.copy(live = it.edits.now.copy(masks = it.edits.now.masks.with(mask)), placing = placing) }
+
+    fun change(mask: Mask) = change(flow.value.edits.now.let { it.copy(masks = it.masks.with(mask)) })
+
+    /** What a finger was doing, kept as it is now. */
+    fun settle() = change(flow.value.live ?: flow.value.edits.now)
+
+    private fun List<Mask>.with(mask: Mask) = map { if (it.id == mask.id) mask else it }
+
+    fun pick(id: Int?) = flow.update { it.copy(picked = id) }
+
+    /** A new mask, in the middle of what is left of the photo. */
+    fun addMask(pick: Pick) {
+        val now = flow.value
+        val photo = now.photo ?: return
+        if (now.masks.size >= MOST_MASKS) return
+        val (_, _, w, h) = now.shape.pixels(photo.width, photo.height)
+        val way = now.shape.way(photo.width, photo.height)
+        fun spot(x: Float, y: Float) = Spot(way.x(w * x, h * y), way.y(w * x, h * y))
+        val size = 0.28f * min(w, h) / max(photo.width, photo.height)
+        val id = (now.masks.maxOfOrNull(Mask::id) ?: 0) + 1
+        change(now.edits.now.copy(masks = now.edits.now.masks + Mask(id, pick, from = if (pick == Pick.GRADIENT) spot(0.5f, 0.1f) else spot(0.5f, 0.5f), to = spot(0.5f, 0.55f), wide = size, high = size)))
+        pick(id)
+    }
+
+    fun removeMask(mask: Mask) {
+        change(flow.value.edits.now.let { it.copy(masks = it.masks - mask) })
+        pick(null)
+    }
 
     /** A slider let go, or any other finished change. */
     fun change(look: Look) = change(flow.value.edits.now.copy(look = look))
@@ -174,7 +303,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     fun change(shape: Shape) = change(flow.value.edits.now.copy(shape = shape))
 
     private fun change(edit: Edit) {
-        flow.update { it.copy(edits = it.edits.then(edit), live = null) }
+        flow.update { it.copy(edits = it.edits.then(edit), live = null, placing = false) }
         remember()
     }
 
@@ -193,7 +322,7 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     fun copyLook() {
         val look = flow.value.edits.now.look
         copiedLook.value = look
-        prefs.edit { putString(COPIED, look.pack().joinToString(",")) }
+        prefs.edit { putString(COPIED, look.write()) }
         viewModelScope.launch { channel.send(Event.Message(R.string.look_copied)) }
     }
 
@@ -209,15 +338,54 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     /** The photo in each of [looks], small. One after the other, as fast as the phone can. */
     fun samples(looks: List<Look>): Flow<Map<Look, ImageBitmap>> = pictures.map { it?.small }.distinctUntilChanged().transformLatest { small ->
         if (small == null) return@transformLatest
-        val screen = Screen(small)
+        val screen = Screen(small, Shape().way(small.width, small.height))
         val done = LinkedHashMap<Look, ImageBitmap>()
         for (look in looks.distinct()) {
             val to = Bitmap.createBitmap(small.width, small.height, Bitmap.Config.ARGB_8888)
-            screen.draw(look, to)
+            screen.draw(look, emptyList(), null, to)
             done[look] = to.asImageBitmap()
             emit(done.toMap())
         }
     }.flowOn(Dispatchers.Default)
+
+    private val batches = MutableStateFlow<Batch?>(null)
+
+    /** Null when no batch is running. */
+    val batch: StateFlow<Batch?> = batches
+    private var batching: Job? = null
+
+    /** Saves a copy of every one of [photos] with the look that is out now, one after the other. Crop and masks belong to one photo and are left out. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun useOn(photos: List<Uri>) {
+        if (photos.isEmpty() || batching?.isActive == true) return
+        val look = flow.value.edits.now.look
+        batching = viewModelScope.launch {
+            var saved = 0
+            try {
+                photos.forEachIndexed { i, uri ->
+                    batches.value = Batch(i, photos.size)
+                    val ok = attempt {
+                        val photo = Pictures.open(app, uri, PREVIEW)
+                        val picture = Pictures.full(app, uri)
+                        try {
+                            render(picture, look, Bases.of(photo.preview))
+                            Pictures.saveToGallery(app, picture, photo.name)
+                        } finally {
+                            picture.recycle()
+                        }
+                    }
+                    if (ok != null) saved++
+                }
+            } finally {
+                batches.value = null
+                channel.trySend(Event.Count(saved, photos.size))
+            }
+        }
+    }
+
+    fun stopBatch() {
+        batching?.cancel()
+    }
 
     fun undo() { flow.update { it.copy(edits = it.edits.undo()) }; remember() }
 
@@ -230,7 +398,6 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
             else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Pictures.saveToGallery(app, picture, photo.name)
             else throw IOException("Needs a place")
         }
-        if (uri != null) flow.update { it.copy(saved = edit) }
         channel.send(if (uri != null) Event.Message(R.string.saved, uri) else Event.Message(R.string.cant_save))
     }
 
@@ -261,12 +428,13 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
         val (_, _, w, h) = edit.shape.pixels(photo.width, photo.height)
         val (wide, high) = sized(w, h, side)
         val full = Pictures.full(app, photo.uri, side?.let { (maxOf(wide, high).toFloat() / maxOf(w, h) * maxOf(photo.width, photo.height)).roundToInt() })
+        val way = edit.shape.way(full.width, full.height)
         val made = cut(full, edit.shape)
         if (made !== full) full.recycle()
         // Rounding can leave it a pixel off.
         val picture = if (made.width == wide && made.height == high) made else made.scale(wide, high).also { made.recycle() }
         try {
-            render(picture, edit.look, bases)
+            render(picture, edit.look, bases, edit.masks, way)
             use(picture)
         } finally {
             picture.recycle()
@@ -286,24 +454,18 @@ class EditorViewModel(private val app: Application, private val handle: SavedSta
     }
 
     private fun remember() {
-        val (look, shape) = flow.value.edits.now
-        handle[LOOK] = look.pack()
-        handle[SHAPE] = with(shape) { floatArrayOf(turns.toFloat(), if (mirrored) 1f else 0f, tilt, crop.left, crop.top, crop.right, crop.bottom, ratio ?: Float.NaN) }
-    }
-
-    private fun remembered(): Edit? {
-        val look = handle.get<IntArray>(LOOK) ?: return null
-        val a = handle.get<FloatArray>(SHAPE) ?: return Edit(Look.unpack(look))
-        return Edit(Look.unpack(look), Shape(a[0].toInt(), a[1] == 1f, a[2], Box(a[3], a[4], a[5], a[6]), a[7].takeUnless(Float::isNaN)))
+        viewModelScope.launch { put() }
     }
 
     private companion object {
-        const val PHOTO = "photo"
-        const val LOOK = "look"
-        const val SHAPE = "shape"
+        const val WORK = "work"
+        const val OUTSIDE = "outside"
         const val SAVED = "looks"
         const val COPIED = "copied"
         const val SMALL = 160
+
+        /** The longer side of the picture on the home page. */
+        const val HOME = 640
 
         /** The longer side of the copy on the screen: sharp enough, and small enough to follow a slider. */
         const val PREVIEW = 1440
