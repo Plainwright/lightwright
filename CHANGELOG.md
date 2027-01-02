@@ -13,6 +13,7 @@ Versions follow major.minor.patch.
 - **Grading,** next to the mixer: a tint of its own for the shadows, the middle tones and the highlights.
 
 ### Changed
+- **A new About page** with the real icons of the Plainwright apps, Open for the ones on your phone, What's new, and Report a problem.
 - The part that works on pixels is now written in Rust and works outside the memory Android gives an app, which leaves more room for big photos.
 - The download is bigger than before, because the engine is in it.
 
