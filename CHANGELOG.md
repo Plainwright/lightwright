@@ -3,7 +3,7 @@
 Everything added, changed or removed in LightWright, newest first.
 Versions follow major.minor.patch.
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2027-01-02
 
 ### Added
 - **RAW photos.** Open what the camera's sensor measured: DNG, and the files of Canon (CR2, CR3, CRW), Nikon (NEF), Sony (ARW), Fujifilm (RAF),
