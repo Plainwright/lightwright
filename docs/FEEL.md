@@ -19,6 +19,9 @@ artwork, icons or text was copied from them, and nothing here may be. LightWrigh
 | Masks: linear, radial and brush, marked in red | Lightroom | Gradient, Circle and Brush, all free. **0.1.0** |
 | A curve with points, and a mixer with eight colours | Lightroom | Same. **0.1.0** |
 | Crop as one of the groups, with shapes and straightening | Lightroom | Same. **0.0.3** |
+| RAW photos open like any other, with more room in Exposure and Highlights | Lightroom | Same, and free. A small RAW sign at the top says that it is one. **0.2.0** |
+| Sharpening and noise under Detail | Lightroom | Detail, next to Effects, with three sliders. **0.2.0** |
+| Color grading for shadows, midtones and highlights | Lightroom | Grading, next to the mixer: a hue and a strength for each. **0.2.0** |
 | Edits never touch the original | Lightroom | Same: saving always makes a copy. **0.0.2** |
 
 ## What people put up with (leave it out)
@@ -35,4 +38,5 @@ artwork, icons or text was copied from them, and nothing here may be. LightWrigh
 - **0.0.4:** a layout for a phone on its side, a better Auto, and fixes.
 - **0.0.5:** copying a look to another photo, and saving and sharing in any size.
 - **0.1.0:** masks, curves, a colour mixer, and one look on many photos, a home page with your work, and tools at the bottom.
-- **Not yet, still to come:** healing, texture, masks that find a colour by themselves, and RAW photos.
+- **0.2.0:** RAW photos, detail and grading, on an engine written in Rust.
+- **Not yet, still to come:** healing, texture, and masks that find a colour by themselves.

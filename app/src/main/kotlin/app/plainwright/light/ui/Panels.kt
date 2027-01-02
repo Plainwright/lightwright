@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,10 +62,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush as Fill
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.plainwright.light.R
+import app.plainwright.light.image.GRADES
 import app.plainwright.light.image.auto
 import app.plainwright.light.model.Channel
 import app.plainwright.light.model.Curve
@@ -95,44 +99,91 @@ import app.plainwright.light.model.Saved
 import app.plainwright.light.model.Shape
 import app.plainwright.light.model.Trait
 import app.plainwright.light.model.shown
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** Two pages of one tool, side by side: which one is out, and the way to the other. */
+/** The pages of one tool, side by side: which one is out, and the way to the others. */
 @Composable
-private fun RowScope.Pages(first: Int, second: Int, other: Boolean, onPick: (Boolean) -> Unit) = Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    FilterChip(!other, onClick = { onPick(false) }, label = { Text(stringResource(first)) })
-    FilterChip(other, onClick = { onPick(true) }, label = { Text(stringResource(second)) })
+private fun RowScope.Pages(names: List<Int>, on: Int, onPick: (Int) -> Unit) = Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    names.forEachIndexed { i, name -> FilterChip(i == on, onClick = { onPick(i) }, label = { Text(stringResource(name)) }) }
 }
 
 /** Light: the sliders with Auto, and the curve. */
 @Composable
 fun LightTool(state: EditorState, model: EditorViewModel) {
-    var curve by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pages(R.string.sliders, R.string.curve, curve) { curve = it }
-            if (!curve) FilledTonalButton(onClick = model::auto) {
+            Pages(listOf(R.string.sliders, R.string.curve), page) { page = it }
+            if (page == 0) FilledTonalButton(onClick = model::auto) {
                 Icon(Icons.Default.AutoFixHigh, null, Modifier.padding(end = 8.dp).size(18.dp))
                 Text(stringResource(R.string.auto))
             }
         }
-        if (curve) CurvePanel(state, model) else Dials(Group.LIGHT, state, model)
+        if (page == 1) CurvePanel(state, model) else Dials(Group.LIGHT, state, model)
     }
 }
 
-/** Colour: the sliders for all of it, and the mixer for one colour at a time. */
+/** Colour: the sliders for all of it, the mixer for one colour at a time, and grading for the dark and the light parts. */
 @Composable
 fun ColourTool(state: EditorState, model: EditorViewModel) {
-    var mixer by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Pages(R.string.all_colours, R.string.mixer, mixer) { mixer = it } }
-        if (mixer) Mixer(state, model) else Dials(Group.COLOUR, state, model)
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Pages(listOf(R.string.all_colours, R.string.mixer, R.string.grading), page) { page = it } }
+        when (page) { 1 -> Mixer(state, model); 2 -> Grading(state, model); else -> Dials(Group.COLOUR, state, model) }
     }
 }
+
+/** Effects for the whole photo, and detail: noise and sharpness. */
+@Composable
+fun EffectsTool(state: EditorState, model: EditorViewModel) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Pages(listOf(R.string.effects, R.string.detail), page) { page = it } }
+        Dials(if (page == 1) Group.DETAIL else Group.EFFECTS, state, model)
+    }
+}
+
+/** A tint of its own for the shadows, the middle tones and the highlights. */
+@Composable
+private fun Grading(state: EditorState, model: EditorViewModel) {
+    var zone by rememberSaveable { mutableIntStateOf(0) }
+    val (hue, much) = GRADES[zone]
+    val look = state.look
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(R.string.shadows, R.string.middle_tones, R.string.highlights).forEachIndexed { i, name ->
+                val (h, m) = GRADES[i]
+                FilterChip(
+                    i == zone, onClick = { zone = i }, label = { Text(stringResource(name)) },
+                    leadingIcon = if (look[m] == 0) null else { { Box(Modifier.size(14.dp).background(wheel(look[h]), CircleShape)) } },
+                )
+            }
+        }
+        SliderRow(
+            stringResource(R.string.hue), look[hue], 0, hue.most, shown(hue, look[hue]),
+            // A hue alone can't be seen: the first one that is picked comes with some strength.
+            onMove = { model.live(look.with(hue, it).let { l -> if (l[much] == 0) l.with(much, 30) else l }) }, onDone = model::settle, onReset = { model.change(look.with(hue, 0)) }, colours = WHEEL,
+        )
+        SliderRow(stringResource(R.string.strength), look[much], 0, much.most, shown(much, look[much]), onMove = { model.live(look.with(much, it)) }, onDone = model::settle, onReset = { model.change(look.with(much, 0)) })
+        val own = GRADES.flatMap { it.toList() }
+        TextButton(onClick = { model.change(own.fold(look) { l, dial -> l.with(dial, 0) }) }, enabled = own.any { look[it] != 0 }, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.reset)) }
+    }
+}
+
+/** About the colour that a hue of OkLab, in degrees, has on a screen. */
+private fun wheel(degrees: Int): Color {
+    val angle = degrees * PI.toFloat() / 180
+    return Color(0.72f, 0.13f * cos(angle), 0.13f * sin(angle), 1f, ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
+}
+
+private val WHEEL = List(25) { wheel(it * 15) }
 
 /** The sliders of one group. */
 @Composable
@@ -293,7 +344,7 @@ private val PICKS = mapOf(Pick.GRADIENT to (R.string.gradient to Icons.Default.G
 /** One slider: its name, the track that fills from [zero], and its number, which sets it back when tapped. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SliderRow(name: String, value: Int, least: Int, most: Int, text: String, onMove: (Int) -> Unit, onDone: () -> Unit, onReset: () -> Unit, zero: Int = 0) {
+private fun SliderRow(name: String, value: Int, least: Int, most: Int, text: String, onMove: (Int) -> Unit, onDone: () -> Unit, onReset: () -> Unit, zero: Int = 0, colours: List<Color>? = null) {
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.width(104.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         Slider(
@@ -302,7 +353,10 @@ private fun SliderRow(name: String, value: Int, least: Int, most: Int, text: Str
             onValueChange = { onMove(if (abs(it - zero) < (most - zero) * 0.02f) zero else it.roundToInt()) },
             onValueChangeFinished = onDone, valueRange = least.toFloat()..most.toFloat(),
             modifier = Modifier.weight(1f).semantics { contentDescription = name; stateDescription = text },
-            track = { Track(value.toFloat(), least.toFloat(), most.toFloat(), zero.toFloat()) },
+            track = {
+                if (colours == null) Track(value.toFloat(), least.toFloat(), most.toFloat(), zero.toFloat())
+                else Box(Modifier.fillMaxWidth().height(10.dp).background(Fill.horizontalGradient(colours), CircleShape))
+            },
         )
         val spoken = stringResource(R.string.set_back, name)
         // Brown on black is hard to read as small as this.
@@ -379,6 +433,7 @@ private val NAMES = mapOf(
     Dial.SHADOWS to R.string.shadows, Dial.WHITES to R.string.whites, Dial.BLACKS to R.string.blacks,
     Dial.TEMPERATURE to R.string.temperature, Dial.TINT to R.string.tint, Dial.VIBRANCE to R.string.vibrance, Dial.SATURATION to R.string.saturation,
     Dial.CLARITY to R.string.clarity, Dial.VIGNETTE to R.string.vignette, Dial.GRAIN to R.string.grain,
+    Dial.SHARPEN to R.string.sharpen, Dial.NOISE to R.string.noise, Dial.COLOUR_NOISE to R.string.colour_noise,
 )
 
 class Ratio(val name: Int?, val text: String, val value: Float?)

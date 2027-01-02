@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Rotate90DegreesCw
@@ -64,7 +65,7 @@ import kotlin.math.roundToInt
 /** The tools, as they lie next to each other at the bottom, and how much room each needs under the photo. */
 enum class Tool(val title: Int, val icon: ImageVector, val height: Int) {
     PRESETS(R.string.presets, Icons.Outlined.FilterVintage, 184), LIGHT(R.string.light, Icons.Outlined.LightMode, 256), COLOUR(R.string.colour, Icons.Outlined.Palette, 256),
-    EFFECTS(R.string.effects, Icons.Outlined.AutoAwesome, 200), MASKS(R.string.masks, Icons.Outlined.Lens, 256), CROP(R.string.crop, Icons.Outlined.Crop, 148),
+    EFFECTS(R.string.effects, Icons.Outlined.AutoAwesome, 256), MASKS(R.string.masks, Icons.Outlined.Lens, 256), CROP(R.string.crop, Icons.Outlined.Crop, 148),
 }
 
 /** The row under the thumb. A tap on the tool that is out puts it away again. */
@@ -122,7 +123,8 @@ private fun OneSlider(name: String, value: Int, least: Int, most: Int = 100, onM
         Slider(
             // The last few steps before 0 count as 0, so it is easy to find again.
             value = value.toFloat(), onValueChange = { onMove(if (abs(it - zero) < (most - least) * 0.012f) zero else it.roundToInt()) }, onValueChangeFinished = onDone, valueRange = least.toFloat()..most.toFloat(),
-            modifier = Modifier.weight(1f).semantics { contentDescription = name; stateDescription = text }, track = { Track(value.toFloat(), least.toFloat(), most.toFloat()) },
+            // At the edge of the screen, Android would take the finger for its Back gesture.
+            modifier = Modifier.weight(1f).systemGestureExclusion().semantics { contentDescription = name; stateDescription = text }, track = { Track(value.toFloat(), least.toFloat(), most.toFloat()) },
         )
         val spoken = stringResource(R.string.set_back, name)
         TextButton(onClick = onReset, modifier = Modifier.width(76.dp).semantics { contentDescription = "$text, $spoken" }) { Text(text, color = MaterialTheme.colorScheme.onSurface, maxLines = 1) }

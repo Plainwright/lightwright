@@ -1,13 +1,15 @@
 package app.plainwright.light.image
 
 import app.plainwright.light.model.Dial
+import app.plainwright.light.model.Group
 import app.plainwright.light.model.Look
+import app.plainwright.light.model.Shape
+import app.plainwright.light.model.way
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
-import kotlin.math.cbrt
 import kotlin.random.Random
 
 class DevelopTest {
@@ -18,12 +20,10 @@ class DevelopTest {
     /** A picture of one colour, so its surroundings are the colour itself. */
     private fun one(colour: Int, look: Look): Int = apply(IntArray(64) { colour }, 8, 8, look)[27]
 
-    private fun apply(pixels: IntArray, width: Int, height: Int, look: Look): IntArray {
-        val develop = Develop(look, Base.of(pixels, width, height), Base.of(pixels, width, height, Base.SOFT_EDGE))
-        val out = IntArray(pixels.size)
-        val scratch = Develop.Scratch()
-        for (y in 0 until height) develop.row(pixels, out, y * width, y, width, height, scratch)
-        return out
+    private fun apply(pixels: IntArray, width: Int, height: Int, look: Look, top: Int = 0, rows: Int = height): IntArray = Source.of(pixels, width, height).use { whole ->
+        val out = IntArray(width * rows)
+        whole.bases().use { b -> whole.detailed(look).draw(b, look, emptyList(), null, Shape().way(width, height), HashMap(), top, rows, out) }
+        out
     }
 
     @Test fun nothingSetChangesNothing() {
@@ -44,7 +44,7 @@ class DevelopTest {
     }
 
     @Test fun greysStayGreyUnderEveryLightSlider() {
-        for (dial in Dial.entries.filter { it != Dial.TEMPERATURE && it != Dial.TINT }) for (v in listOf(dial.least, dial.most / 2, dial.most)) for (g in 0..255 step 5) {
+        for (dial in Dial.entries.filter { it != Dial.TEMPERATURE && it != Dial.TINT && it.group != Group.GRADING }) for (v in listOf(dial.least, dial.most / 2, dial.most)) for (g in 0..255 step 5) {
             val (r, gg, b) = one(rgb(g, g, g), look(dial to v)).parts()
             assertTrue("$dial $v on $g: $r $gg $b", abs(r - gg) <= 1 && abs(gg - b) <= 1)
         }
@@ -53,7 +53,7 @@ class DevelopTest {
     /** Whatever the sliders say, a brighter grey never ends up darker than a darker one. */
     @Test fun brighterStaysBrighter() {
         val random = Random(3)
-        val light = Dial.entries.filter { it.group == app.plainwright.light.model.Group.LIGHT && it != Dial.SHADOWS && it != Dial.HIGHLIGHTS }
+        val light = Dial.entries.filter { it.group == Group.LIGHT && it != Dial.SHADOWS && it != Dial.HIGHLIGHTS }
         repeat(150) {
             val l = look(*light.map { it to random.nextInt(it.least, it.most + 1) }.toTypedArray())
             var last = -1
@@ -128,16 +128,7 @@ class DevelopTest {
         val pixels = IntArray(w * h) { val g = 30 + it / w * 3; rgb(g, (g + random.nextInt(20)).coerceAtMost(255), g / 2) }
         val l = look(Dial.SHADOWS to 60, Dial.HIGHLIGHTS to -40, Dial.CONTRAST to 30, Dial.VIBRANCE to 40, Dial.CLARITY to 50, Dial.VIGNETTE to -60, Dial.GRAIN to 80)
         val whole = apply(pixels, w, h, l)
-        val develop = Develop(l, Base.of(pixels, w, h), Base.of(pixels, w, h, Base.SOFT_EDGE))
-        val out = IntArray(w * 10)
-        val strip = pixels.copyOfRange(w * 25, w * 35)
-        for (y in 0 until 10) develop.row(strip, out, y * w, 25 + y, w, h, Develop.Scratch())
-        assertArrayEquals(whole.copyOfRange(w * 25, w * 35), out)
-    }
-
-    @Test fun cubeRootIsCloseEnough() {
-        for (i in 1..2000) { val v = i / 700f; assertEquals(cbrt(v), cubeRoot(v), 2e-5f) }
-        assertEquals(0f, cubeRoot(0f), 0f)
+        assertArrayEquals(whole.copyOfRange(w * 25, w * 35), apply(pixels, w, h, l, top = 25, rows = 10))
     }
 
     @Test fun wildSettingsStayInside() {
@@ -190,5 +181,28 @@ class DevelopTest {
         assertEquals(Look(), auto(IntArray(0), Look()))
         assertEquals(-100, auto(picture(0, 256), look(Dial.SATURATION to -100))[Dial.SATURATION])
         assertEquals(40, auto(picture(0, 256), look(Dial.VIBRANCE to 40))[Dial.VIBRANCE])
+    }
+
+    /** Blue shadows and orange lights, the look of many films: each goes only where it belongs, and nothing gets lighter or darker by much. */
+    @Test fun gradingTintsItsOwnPart() {
+        val l = look(Dial.SHADOW_HUE to 250, Dial.SHADOW_TINT to 60, Dial.LIGHT_HUE to 60, Dial.LIGHT_TINT to 60)
+        val (r, g, b) = one(rgb(45, 45, 45), l).parts()
+        assertTrue("$r $g $b", b > r + 8)
+        val (r2, g2, b2) = one(rgb(220, 220, 220), l).parts()
+        assertTrue("$r2 $g2 $b2", r2 > b2 + 8)
+        assertTrue(abs(g - 45) < 14 && abs(g2 - 220) < 14)
+        for (end in listOf(0, 255)) one(rgb(end, end, end), l).parts().forEach { assertTrue("$end: $it", abs(it - end) < 12) }
+        // A hue without strength does nothing.
+        assertEquals(rgb(90, 80, 70), one(rgb(90, 80, 70), look(Dial.MIDDLE_HUE to 200)))
+    }
+
+    /** A camera's file has more light in it than white, and Exposure brings that back; what is no RAW photo is left to Android. */
+    @Test fun whatIsNoRawPhotoIsLeftAlone() {
+        assertEquals(0L, Engine.rawSize(ByteArray(0)))
+        assertEquals(null, Source.raw("II*\u0000 not really a photo".toByteArray()))
+        val curve = Engine.rawCurve()!!
+        assertEquals(4096, curve.size)
+        assertEquals(0f, curve[0], 0f)
+        assertTrue(curve.last() > 0.98f && curve.all { it in 0f..1f })
     }
 }
